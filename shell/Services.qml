@@ -386,7 +386,8 @@ Scope {
     FileView {
         path: Quickshell.env("HOME") + "/.config/plasma-org.kde.plasma.desktop-appletsrc"
         watchChanges: true
-        onFileChanged: themeRun.running = true
+        onFileChanged: { themeRun.running = true; reload(); }
+        onLoaded: svc.desktopWall = svc.videoUrlIn(text(), "[Wallpaper][org.neonglass.video][General]")
     }
     Process { id: themeRun; running: true; command: ["neon-theme"] }
 
@@ -395,16 +396,22 @@ Scope {
     // still picture is set, or while the catalog has fewer than two videos)
     // the interval lives in ~/.local/share/neon-glass/shuffle-minutes (default 10), shared with the lock screen
     property real shuffleMinutes: 10
+    property real lastShuffleMinutes: 15                // what turning shuffle back on restores
     FileView {
         path: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/neon-glass/shuffle-minutes"
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: { const m = parseFloat(text()); if (m > 0) { svc.shuffleMinutes = m; shuffle.interval = svc.shuffleGap(); shuffle.restart(); } }
+        onLoaded: {
+            const m = parseFloat(text());
+            if (!(m >= 0)) return;
+            svc.shuffleMinutes = m;
+            if (m > 0) { svc.lastShuffleMinutes = m; shuffle.interval = svc.shuffleGap(); shuffle.restart(); }
+        }
     }
     function shuffleGap() { return shuffleMinutes * 60000; }
     Timer {
         id: shuffle
-        running: true
+        running: svc.shuffleMinutes > 0             // 0 = shuffle off
         interval: svc.shuffleGap()
         onTriggered: { shuffleRun.running = true; interval = svc.shuffleGap(); start(); }
     }
@@ -413,6 +420,59 @@ Scope {
         stderr: SplitParser { onRead: line => console.warn("wallpaper shuffle:", line) }   // e.g. a broken catalog file
     }
     function nextWallpaper() { shuffleRun.running = true; shuffle.interval = shuffleGap(); shuffle.restart(); }
+
+    // ---------- the live catalog, for the island's Walls tab ----------
+    property string desktopWall: ""     // file:// URL of the desktop's video, "" when it shows a picture
+    property string lockWall: ""        // the same for the lock screen
+    function videoUrlIn(text, group) {  // VideoUrl in the first matching group of an ini file
+        const i = text.indexOf(group);
+        if (i < 0) return "";
+        const m = text.slice(i).match(/\nVideoUrl=(.*)/);
+        return m ? m[1].trim() : "";
+    }
+    readonly property string liveDir: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/neon-glass/wallpapers/live"
+    property var catalog: []            // [{ url, still, name }] by name
+    FolderListModel {
+        id: liveFolder
+        folder: "file://" + svc.liveDir
+        nameFilters: ["*-loop.mp4"]
+        showDirs: false
+        sortField: FolderListModel.Name
+        function refresh() {
+            const out = [];
+            for (let i = 0; i < count; i++) {
+                const f = String(get(i, "fileUrl"));
+                const n = String(get(i, "fileName")).replace(/-loop\.mp4$/, "").replace(/[-_]+/g, " ");
+                out.push({ url: f, still: f.replace(/\.mp4$/, ".png"), name: n.charAt(0).toUpperCase() + n.slice(1) });
+            }
+            svc.catalog = out;
+        }
+        onCountChanged: refresh()
+        onStatusChanged: if (status === FolderListModel.Ready) refresh()
+    }
+    // set one video on the desktop, the lock screen or both (neon-wallpaper uses catalog loops as they are)
+    function setWall(url, target) {
+        Quickshell.execDetached(["neon-wallpaper", url.replace(/^file:\/\//, ""), "--" + target]);
+        shuffle.restart();                  // a fresh full interval before the next shuffle
+    }
+    // to the Trash (recoverable), with its still
+    function removeWall(url) {
+        const f = url.replace(/^file:\/\//, "");
+        Quickshell.execDetached(["sh", "-c", "gio trash \"$0\" \"${0%.mp4}.png\"; neon-theme --lock --force >/dev/null 2>&1", f]);
+    }
+    // pick a video with a file dialog, then convert it into the catalog
+    property bool addingWall: false
+    Process {
+        id: addWallRun
+        command: ["sh", "-c", "f=$(kdialog --title 'Add a live wallpaper' --getopenfilename \"$HOME/Downloads\" 'video/mp4 video/webm video/x-matroska video/quicktime image/gif') || exit 0; neon-wallpaper \"$f\" --catalog && neon-theme --lock --force >/dev/null 2>&1"]
+        onRunningChanged: svc.addingWall = running
+    }
+    function addWall() { if (!addWallRun.running) addWallRun.running = true; }
+    function setShuffle(on) {
+        const m = on ? lastShuffleMinutes : 0;
+        Quickshell.execDetached(["sh", "-c", "printf '%s\\n' \"$0\" > \"$1\"; neon-theme --lock --force >/dev/null 2>&1", String(m),
+            (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/neon-glass/shuffle-minutes"]);
+    }
 
     // the lock screen (lockscreen/): recopy Plasma's package after a Plasma update, and take the lock screen's
     // colours from its own wallpaper whenever that changes
@@ -423,7 +483,8 @@ Scope {
     FileView {
         path: Quickshell.env("HOME") + "/.config/kscreenlockerrc"
         watchChanges: true
-        onFileChanged: lockThemeRun.running = true
+        onFileChanged: { lockThemeRun.running = true; reload(); }
+        onLoaded: svc.lockWall = svc.videoUrlIn(text(), "[Greeter][Wallpaper][org.neonglass.video][General]")
     }
     Process { id: lockThemeRun; command: ["neon-theme", "--lock"] }
 

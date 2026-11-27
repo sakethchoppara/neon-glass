@@ -62,6 +62,11 @@ Updated as work happens. Read this first when picking the project up again.
       - **Accent picker:** it now takes the most common hue among the wallpaper's vivid pixels (matugen averaged the thin neon ring into a dull green).
       - **Neon-ring wallpaper:** it was rendering its ring yellow (the additive layers clipped the red channel). `tools/make-wallpaper.py` now uses "lighter" for the halo and line, so the ring is exactly #c8ff2e.
       - **Testing:** `kscreenlocker_greet --testing` runs it without locking. `tools/vmouse.py` can now type too (`type`, `key enter|esc|backspace`).
+    - **Walls tab (2026-11-27):** the live catalog in the island as a scrolling 4-wide grid of stills with names.
+      - **Using it:** pick Desktop, Lock or Both, then click a thumbnail to set it (`neon-wallpaper <loop> --desktop|--lock|--both`). The ones on screen carry an accent outline and DESKTOP / LOCK badges, read live from appletsrc and kscreenlockerrc.
+      - **Controls:** **Next ›** skips; the **Shuffle** button turns shuffling on (at the last interval) or off (writes 0 to `shuffle-minutes`, which the lock screen respects too); **+ Add video** opens kdialog, then converts the file into the catalog; × moves a video and its still to the Trash (`gio trash`).
+      - **Tabs:** they are compact now, showing only an icon (and a count) until active, to fit seven.
+      - **Tested:** clicking a thumbnail set both screens and their colours.
     - **Launcher (2026-11-27):** `shell/Launcher.qml`, opened with **Alt+Space or Alt+F2** (KWin script shortcuts; KRunner's `_launch` was unregistered and set to `none` in kglobalshortcutsrc) or the dock's grid button. A full-screen dim, a frosted panel, and a 26px search.
       - **Finds:** apps (fuzzy on name, generic name, keywords and description, boosted by how often you open them: `~/.local/share/neon-glass/launcher.json`), commands (lock, sleep, log out, restart, shut down, Wi-Fi, Bluetooth, Focus, power saver, next wallpaper, clipboard, calendar, screenshot), maths (digits and operators only; Enter copies the answer) and a DuckDuckGo search row.
       - **Keys:** ↑↓ and Tab move, Enter opens, Esc or a click outside closes.
@@ -114,7 +119,7 @@ Updated as work happens. Read this first when picking the project up again.
 
 
 1. NVIDIA driver (later, your call): the 550 DKMS module was only built for kernel 6.12.74; you run 6.12.111 without its headers, so no NVIDIA driver loads (no GPU apps; the G14's HDMI port is wired to the NVIDIA GPU). Fix: `sudo apt install linux-headers-$(uname -r)`, then reboot. Runtime power management (`auto`) then lets it sleep and wake on demand.
-2. Theme strip in the island: wallpapers, upload, and Home / Lock wallpapers. Also run the colours through Konsole and fastfetch.
+2. Konsole and fastfetch colours following the wallpaper.
 3. Lock screen extras: Pixel Sakura as the SDDM login screen (optional); a live or video lock wallpaper.
 4. Designs not started yet: the Alt+Tab switcher, the power menu, window decorations.
 

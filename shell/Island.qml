@@ -33,6 +33,7 @@ PanelWindow {
     property string joinSsid: ""        // network asking for a password
     property var calDay: null           // Calendar tab: the day picked in the month grid (shows its agenda)
     property var calEvent: null         // Calendar tab: the event whose details are open
+    property string wallTarget: "both"  // Walls tab: where a picked video goes (desktop, lock or both)
     onOpenChanged: if (!open) { sub = ""; joinSsid = ""; calDay = null; calEvent = null; }
     onTabChanged: { sub = ""; calDay = null; calEvent = null; if (tab === "alerts") svc.unread = 0; }
     Binding { target: win.svc; property: "quickPage"; value: win.open && win.tab === "system" ? win.sub : "" }
@@ -133,7 +134,7 @@ PanelWindow {
         }
     }
 
-    // qs ipc -c neon-glass call island toggle|open|close|tab <media|calendar|system|shelf|alerts|clipboard>|page <wifi|bt>
+    // qs ipc -c neon-glass call island toggle|open|close|tab <media|calendar|system|shelf|alerts|clipboard|walls>|page <wifi|bt>
     IpcHandler {
         target: "island"
         function toggle(): void { if (win.open) win.open = false; else win.show(); }
@@ -190,7 +191,7 @@ PanelWindow {
                     if (!win.player || (win.open && win.tab !== "media")) return;
                     sx += dx; swipeReset.restart();
                     if (Math.abs(sx) >= 240) { if (sx < 0) win.player.next(); else win.player.previous(); sx = 0; }
-                } else if (!(win.open && (win.sub !== "" || win.tab === "alerts" || win.tab === "clipboard" || win.calDay || win.calEvent))) win.svc.setVolume(win.svc.volume + dy / 120 * 0.04);   // lists scroll there instead
+                } else if (!(win.open && (win.sub !== "" || win.tab === "alerts" || win.tab === "clipboard" || win.tab === "walls" || win.calDay || win.calEvent))) win.svc.setVolume(win.svc.volume + dy / 120 * 0.04);   // lists scroll there instead
             }
         }
         Timer { id: swipeReset; interval: 350; onTriggered: wheel.sx = 0 }
@@ -411,9 +412,10 @@ PanelWindow {
                 TabButton { name: "media"; label: "Media"; icon: "music" }
                 TabButton { name: "calendar"; label: "Calendar"; icon: "cal" }
                 TabButton { name: "system"; label: "System"; icon: "cpu" }
-                TabButton { name: "shelf"; label: "Shelf" + (win.svc.shelf.length ? " " + win.svc.shelf.length : ""); icon: "folder" }
-                TabButton { name: "alerts"; label: "Alerts" + (win.svc.notifications.length ? " " + win.svc.notifications.length : ""); icon: "bell" }
+                TabButton { name: "shelf"; label: "Shelf"; badge: win.svc.shelf.length || ""; icon: "folder" }
+                TabButton { name: "alerts"; label: "Alerts"; badge: win.svc.notifications.length || ""; icon: "bell" }
                 TabButton { name: "clipboard"; label: "Clips"; icon: "clip" }
+                TabButton { name: "walls"; label: "Walls"; icon: "image" }
             }
             Row {
                 anchors { right: parent.right; rightMargin: 24 }
@@ -984,6 +986,123 @@ PanelWindow {
                 }
             }
 
+            // ---- walls: the live wallpaper catalog ----
+            Layer {
+                shown: win.tab === "walls"
+                // where a pick goes, skip, shuffle, add
+                Row {
+                    x: 24; y: 64; spacing: 8
+                    Rectangle {
+                        width: segRow.implicitWidth + 8; height: 30; radius: 10
+                        color: Theme.tile; border.color: Theme.line
+                        Row {
+                            id: segRow
+                            anchors.centerIn: parent; spacing: 2
+                            Repeater {
+                                model: [{ k: "desktop", t: "Desktop" }, { k: "lock", t: "Lock" }, { k: "both", t: "Both" }]
+                                Rectangle {
+                                    required property var modelData
+                                    readonly property bool on: win.wallTarget === modelData.k
+                                    width: segText.implicitWidth + 18; height: 24; radius: 8
+                                    color: on ? Theme.alpha(Theme.accent, 0.18) : segHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                                    Text { id: segText; anchors.centerIn: parent; text: modelData.t; color: parent.on ? Theme.accent : Theme.ink2; font { family: Theme.font; pixelSize: 11; weight: Font.DemiBold } }
+                                    MouseArea { id: segHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.wallTarget = modelData.k }
+                                }
+                            }
+                        }
+                    }
+                    SmallButton { label: "Next ›"; onClicked: win.svc.nextWallpaper() }
+                    SmallButton {
+                        label: win.svc.shuffleMinutes > 0 ? "Shuffle · " + win.svc.shuffleMinutes + " min" : "Shuffle off"
+                        primary: win.svc.shuffleMinutes > 0
+                        onClicked: win.svc.setShuffle(!(win.svc.shuffleMinutes > 0))
+                    }
+                }
+                SmallButton {
+                    x: 696 - width; y: 64
+                    label: win.svc.addingWall ? "Adding…" : "+ Add video"
+                    onClicked: win.svc.addWall()
+                }
+                Text {
+                    visible: win.svc.catalog.length === 0
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 170
+                    text: "No live wallpapers yet · + Add video"
+                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                }
+                GridView {
+                    id: wallGrid
+                    x: 24; y: 104; width: 672; height: 182
+                    clip: true
+                    cellWidth: 168; cellHeight: 102
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: win.svc.catalog
+                    delegate: Item {
+                        id: wt
+                        required property var modelData
+                        readonly property bool onDesktop: modelData.url === win.svc.desktopWall
+                        readonly property bool onLock: modelData.url === win.svc.lockWall
+                        width: 160; height: 94
+                        HoverHandler { id: wtHover; cursorShape: Qt.PointingHandCursor }
+                        Rectangle {
+                            anchors.fill: parent; radius: 12; clip: true
+                            color: Theme.tile
+                            Image {
+                                anchors.fill: parent
+                                source: wt.modelData.still
+                                sourceSize: Qt.size(320, 188)
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                            }
+                            Rectangle {     // name over a soft shade
+                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                height: 26
+                                gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.75) } }
+                                Text {
+                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
+                                    elide: Text.ElideRight
+                                    text: wt.modelData.name
+                                    color: Theme.ink; font { family: Theme.font; pixelSize: 10; weight: Font.DemiBold }
+                                }
+                            }
+                        }
+                        Rectangle {     // outline: accent when on a screen, softer on hover
+                            anchors.fill: parent; radius: 12; color: "transparent"
+                            border.width: wt.onDesktop || wt.onLock ? 2 : 1
+                            border.color: wt.onDesktop || wt.onLock ? Theme.accent : wtHover.hovered ? Theme.alpha(Theme.accent, 0.5) : Theme.line
+                        }
+                        Row {           // where it is showing now
+                            x: 6; y: 6; spacing: 4
+                            Repeater {
+                                model: (wt.onDesktop ? ["DESKTOP"] : []).concat(wt.onLock ? ["LOCK"] : [])
+                                Rectangle {
+                                    required property string modelData
+                                    width: badgeText.implicitWidth + 10; height: 16; radius: 5; color: Theme.accent
+                                    Text { id: badgeText; anchors.centerIn: parent; text: modelData; color: "#0a0a0a"; font { family: Theme.font; pixelSize: 8; weight: Font.Bold; letterSpacing: 1 } }
+                                }
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: win.svc.setWall(wt.modelData.url, win.wallTarget)
+                        }
+                        Rectangle {     // to the Trash
+                            visible: wtHover.hovered
+                            x: parent.width - 28; y: 6; width: 22; height: 22; radius: 8
+                            color: wtX.containsMouse ? Theme.danger : Qt.rgba(0, 0, 0, 0.6)
+                            Icon { anchors.centerIn: parent; name: "x"; size: 11; color: Theme.ink }
+                            MouseArea { id: wtX; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.svc.removeWall(wt.modelData.url) }
+                        }
+                    }
+                    Rectangle {
+                        visible: wallGrid.contentHeight > wallGrid.height
+                        x: wallGrid.width - 3; width: 3; radius: 2
+                        y: wallGrid.visibleArea.yPosition * wallGrid.height
+                        height: wallGrid.visibleArea.heightRatio * wallGrid.height
+                        color: Theme.alpha(Theme.accent, 0.6)
+                    }
+                }
+            }
+
             // ---- clipboard history: click to copy again ----
             Layer {
                 shown: win.tab === "clipboard"
@@ -1326,13 +1445,16 @@ PanelWindow {
             color: Theme.ink2; font { family: Theme.font; pixelSize: 12; weight: Font.Medium }
         }
     }
+    // a tab: just its icon (and a count) until it is the open one, which also shows its name
     component TabButton: Rectangle {
         id: tabRoot
         property string name
         property string label
         property string icon
+        property var badge: ""
         readonly property bool on: win.tab === name
-        width: tabRow.implicitWidth + 20; height: 34; radius: 17
+        width: tabRow.implicitWidth + 22; height: 34; radius: 17
+        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         color: on ? Theme.alpha(Theme.accent, 0.14) : tabHover.hovered ? Theme.tile : "transparent"
         border.color: on ? Theme.alpha(Theme.accent, 0.4) : "transparent"
         Behavior on color { ColorAnimation { duration: 150 } }
@@ -1340,7 +1462,12 @@ PanelWindow {
             id: tabRow
             anchors.centerIn: parent; spacing: 7
             Icon { anchors.verticalCenter: parent.verticalCenter; name: tabRoot.icon; size: 14; color: tabRoot.on ? Theme.accent : Theme.ink }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: tabRoot.label; color: tabRoot.on ? Theme.accent : Theme.ink; font { family: Theme.font; pixelSize: 12; weight: Font.Medium } }
+            Text {
+                visible: tabRoot.on || tabRoot.badge !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                text: tabRoot.on ? tabRoot.label + (tabRoot.badge !== "" ? " " + tabRoot.badge : "") : String(tabRoot.badge)
+                color: tabRoot.on ? Theme.accent : Theme.ink2; font { family: Theme.font; pixelSize: tabRoot.on ? 12 : 10; weight: Font.Medium }
+            }
         }
         HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: win.tab = tabRoot.name }

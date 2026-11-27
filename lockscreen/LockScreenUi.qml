@@ -128,7 +128,7 @@ Item {
     Timer {
         interval: Math.max(1, Colors.shuffleMinutes || 10) * 60000
         repeat: true
-        running: ui.catalog.length > 1 && !ui.unlocking
+        running: ui.catalog.length > 1 && !ui.unlocking && Colors.shuffleMinutes > 0     // 0 = shuffle off
         onTriggered: {
             if (ui.played.indexOf(ui.playing) < 0) ui.played.push(ui.playing);
             let pool = ui.catalog.filter(c => ui.played.indexOf(c.url) < 0);
