@@ -4,9 +4,9 @@ Updated as work happens. Read this first when picking the project up again.
 
 ## Right now
 
-- **Paused for the night (2026-11-28), pick up here:**
-  - Wallpaper Engine: 16 scenes recorded into the catalog (now 53 videos), checked by contact sheet. The user is to **unsubscribe** them in Steam (list in the chat: Nature's quiet morning, Shark tail, Alpine Village, Cozy LoFi Shop, Backstreet Lofi, Chilling on a summer day, Luffy, Basketball Court, Abandoned classroom, katana, Zoro sleeping, Dark fantasy, Haikyuu, Warrior Eternal, 夏天海边小店 3508931462, 夏日-大海-海滨 3748486444), then delete leftover folders (~1.6 GB). Keep Michael Scofield (3740847613): it records blank grey. Videos stay subscribed.
-  - The user's Real-ESRGAN upscaler (`~/reels`) is still paused (SIGSTOP, pids in `~/reels/paused.pids`): DUx7ViqjOeu 658/706, DfzuSuYAqgM 112/241. Resume only when asked; then add those 7 reels (`~/reels/out_2k`) to the catalog with `neon-wallpaper <f> --rotate ccw --catalog --name <name>` (DUx7ViqjOeu: no rotate, black bars get cropped) and give them fitting names.
+- **Wallpapers (2026-11-28):** all reels upscaled overnight on the RTX and added; the catalog has 65 videos. To do:
+  - The user is to **unsubscribe** the 16 recorded Wallpaper Engine scenes in Steam (Nature's quiet morning, Shark tail, Alpine Village, Cozy LoFi Shop, Backstreet Lofi, Chilling on a summer day, Luffy, Basketball Court, Abandoned classroom, katana, Zoro sleeping, Dark fantasy, Haikyuu, Warrior Eternal, 夏天海边小店 3508931462, 夏日-大海-海滨 3748486444). Then delete the leftover folders (~1.6 GB). Keep Michael Scofield (3740847613), which records as blank grey. The videos stay subscribed.
+  - Optional: crop the small creator watermarks on pain-rinnegan and spider-man-resting-in-grass.
 - Dock and island hover behaviour tested end to end with a virtual mouse (`tools/vmouse.py`) on 2026-11-26. Passed:
   - dock reveal from the bottom edge, and the window list on hover (stays open when you move into it)
   - click to focus, minimise or restore; the right-click menu; hiding when the pointer leaves
