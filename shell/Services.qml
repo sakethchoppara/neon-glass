@@ -200,13 +200,51 @@ Scope {
     // A video wallpaper (plugin org.neonglass.video) pauses while nobody can see it, or in power saver.
     // Settled for a second first, so dragging a window across the screen does not flip it back and forth.
     readonly property bool wallPaused: desktopFilled || powerSaver
-    onWallPausedChanged: wallSettle.restart()
+    // the video also stays paused under a live scene, which covers it
+    readonly property bool videoPaused: wallPaused || sceneLive
+    onVideoPausedChanged: wallSettle.restart()
+    onDesktopFilledChanged: wallSettle.restart()
     Timer {
         id: wallSettle
         interval: 1000
-        onTriggered: Quickshell.execDetached(["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript",
-            "desktops().forEach(d => { if (d.wallpaperPlugin !== 'org.neonglass.video') return; " +
-            "d.currentConfigGroup = ['Wallpaper', 'org.neonglass.video', 'General']; d.writeConfig('Paused', " + svc.wallPaused + "); d.reloadConfig(); });"])
+        onTriggered: {
+            Quickshell.execDetached(["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript",
+                "desktops().forEach(d => { if (d.wallpaperPlugin !== 'org.neonglass.video') return; " +
+                "d.currentConfigGroup = ['Wallpaper', 'org.neonglass.video', 'General']; d.writeConfig('Paused', " + svc.videoPaused + "); d.reloadConfig(); });"]);
+            svc.signalScene();
+        }
+    }
+
+    // ---------- live Wallpaper Engine scene (bin/neon-scene) ----------
+    // A catalog video with "<name>-loop.scene" next to it was recorded from a Wallpaper Engine scene (the file holds
+    // its Workshop folder). While it is the desktop's wallpaper the scene itself runs live above Plasma's paused
+    // video, on the Radeon: paused while windows fill the screen, 15 fps on battery, and the plain video in power saver.
+    property string sceneDir: ""
+    onDesktopWallChanged: sceneDir = ""
+    FileView {
+        path: svc.desktopWall.replace(/^file:\/\//, "").replace(/\.mp4$/, ".scene")
+        printErrors: false
+        onLoaded: svc.sceneDir = text().trim()
+        onLoadFailed: svc.sceneDir = ""
+    }
+    readonly property bool sceneLive: sceneDir !== "" && !powerSaver
+    readonly property string sceneKey: sceneLive ? sceneDir + "|" + (charging ? 30 : 15) : ""
+    onSceneKeyChanged: { sceneReady = false; sceneProc.running = false; sceneStart.restart(); }
+    Timer {
+        id: sceneStart
+        interval: 500
+        onTriggered: if (svc.sceneLive) {
+            sceneProc.command = ["neon-scene", "live", svc.sceneDir, svc.charging ? "30" : "15"];
+            sceneProc.running = true;
+        }
+    }
+    Process { id: sceneProc; onRunningChanged: if (running) sceneSettle.restart(); else svc.sceneReady = false }
+    // SIGUSR1 would end it before its handlers are installed, so pause/resume only after it has started up
+    property bool sceneReady: false
+    Timer { id: sceneSettle; interval: 4000; onTriggered: { svc.sceneReady = sceneProc.running; svc.signalScene(); } }
+    function signalScene() {
+        if (sceneReady && sceneProc.processId)
+            Quickshell.execDetached(["kill", desktopFilled ? "-USR1" : "-USR2", String(sceneProc.processId)]);
     }
     property var windows: []            // open windows from kwin/covered.js: [{ id, cls, title, active, min }]
     function focusWindow(id) { Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/WindowsRunner", "org.kde.krunner1.Run", "0_" + id, ""]); }

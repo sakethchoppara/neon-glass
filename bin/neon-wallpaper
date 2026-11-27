@@ -4,20 +4,55 @@
 #   neon-wallpaper <file> [--desktop|--lock|--both]      (default: both)
 #   neon-wallpaper <video> --rotate ccw|cw               also turn a sideways phone video upright
 #   neon-wallpaper <video> --catalog                     add it to the live catalog (wallpapers/live) without setting it
+#   neon-wallpaper <video> --name <name>                 catalog name (default: from the file name)
+#   neon-wallpaper --wallpaper-engine                    add every wallpaper subscribed in Wallpaper Engine (Steam
+#                                                        Workshop) that is not in the catalog yet. Videos are added
+#                                                        as they are. Scenes are recorded (neon-scene) into a video
+#                                                        loop for the lock screen and battery saving, and a
+#                                                        "<name>-loop.scene" file next to it, holding the Workshop
+#                                                        folder, tells the shell to run the scene live on the desktop
 #   neon-wallpaper --random                              set a random catalog video not yet played this round
 #                                                        (a shuffle bag: each video once before any repeats)
 # (the shell runs --random every shuffle-minutes minutes, 15 here, while the catalog has two or more videos)
 # A video is re-encoded once into ~/.local/share/neon-glass/wallpapers/live: H.264 at the screen's size and the
 # source's frame rate (up to 60), no sound; if its first and last frames differ, the end is crossfaded into the
-# start so the loop has no jump. Black bars are detected and cropped off first. A still frame is saved next to it
+# start so the loop has no jump. Black bars are detected and cropped off first. Videos that repeat frames
+# unevenly (animation stretched to a higher frame rate, which stutters) have the repeats dropped and the rest
+# spaced evenly over the same length. A still frame is saved next to it
 # (for colours and while paused).
 set -euo pipefail
 DIR="${XDG_DATA_HOME:-$HOME/.local/share}/neon-glass/wallpapers"; LIVE="$DIR/live"; mkdir -p "$LIVE"
-where=both rot="" catalog=0 src=""
+where=both rot="" catalog=0 src="" name=""
 while (($#)); do
   case "$1" in
     --desktop) where=desktop ;; --lock) where=lock ;; --both) where=both ;;
     --rotate) rot=$2; shift ;;
+    --name) name=$2; shift ;;
+    --wallpaper-engine)
+      # Workshop items of type video or scene (project.json), named by their title
+      ws=$(dirname "$(readlink -f ~/.steam/steam/steamapps/libraryfolders.vdf)")
+      for lib in $(grep -h '"path"' "$ws/libraryfolders.vdf" | cut -d'"' -f4); do
+        for pj in "$lib"/steamapps/workshop/content/431960/*/project.json; do
+          [[ -f $pj ]] || continue
+          python3 -I -c 'import json,sys,re,os
+p=json.load(open(sys.argv[1]))
+t=str(p.get("type","")).lower(); d=os.path.dirname(sys.argv[1])
+if t not in ("video","scene"): sys.exit()
+n=re.sub(r"[^a-z0-9]+","-",(p.get("title") or "").lower()).strip("-") or os.path.basename(d)
+print((os.path.join(d,p["file"]) if t=="video" else d)+"\t"+n+"\t"+t)' "$pj"
+        done
+      done | while IFS=$'\t' read -r f n t; do
+        if [[ -f $LIVE/$n-loop.mp4 ]]; then echo "already in the catalog: $n"; continue; fi
+        if [[ $t == video ]]; then "$0" "$f" --catalog --name "$n" </dev/null || echo "failed: $n"; continue; fi
+        rec=$(mktemp --suffix=.mp4)
+        echo "recording scene: $n"
+        if neon-scene record "$f" "$rec" 20 </dev/null >/dev/null 2>&1 && NEON_EXACT_FRAMES=1 "$0" "$rec" --catalog --name "$n" </dev/null; then
+          printf '%s\n' "$f" > "$LIVE/$n-loop.scene"
+        else echo "failed: $n"; fi
+        rm -f "$rec"
+      done
+      neon-theme --lock --force >/dev/null 2>&1 || true
+      exit 0 ;;
     --catalog) catalog=1 ;;
     --random)
       # only while a live wallpaper is in use: a still picture you chose stays
@@ -44,8 +79,27 @@ case "${src,,}" in
     plugin=org.neonglass.video key=VideoUrl url="file://$(readlink -f "$src")" ;;
   *.mp4|*.webm|*.mkv|*.mov|*.gif)
     # a clean catalog name: no site tags, resolution suffix or numeric prefix
-    name=$(basename "${src%.*}" | sed -E 's/-moewalls-com$//; s/\.[0-9]+x[0-9]+$//; s/^([0-9]+-)+//; s/^pc-//; s/-live-wallpaper(-free)?$//')
+    [[ -n $name ]] || name=$(basename "${src%.*}" | sed -E 's/-moewalls-com$//; s/\.[0-9]+x[0-9]+$//; s/^([0-9]+-)+//; s/^pc-//; s/-live-wallpaper(-free)?$//')
     out="$LIVE/$name-loop.mp4"
+    # uneven repeated frames: count near-identical neighbours in the first 6 s; over 10% means it stutters
+    rep=$(ffmpeg -v error -i "$src" -t 6 -vf "scale=160:90,format=gray" -f rawvideo - | python3 -I -c '
+import sys
+data = sys.stdin.buffer.read(); n = 160 * 90; fr = [data[i:i + n] for i in range(0, len(data) - n + 1, n)]
+d = [sum(abs(a - b) for a, b in zip(fr[i], fr[i - 1])) / n for i in range(1, len(fr))]
+med = sorted(d)[len(d) // 2] if d else 0
+print(round(100 * sum(1 for x in d if x < 0.15 * max(1e-9, med)) / max(1, len(d))))')
+    # (skipped for recorded scenes: their frames are exact, and slow scenes would look like repeats)
+    if (( rep > 10 )) && [[ -z ${NEON_EXACT_FRAMES:-} ]]; then
+      tmpd=$(mktemp -d); trap 'rm -rf "$tmpd"' EXIT
+      long=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
+      # full size, video only (audio packets would be counted as frames)
+      ffmpeg -v error -y -i "$src" -an -vf mpdecimate -fps_mode vfr -c:v libx264 -preset fast -crf 12 "$tmpd/dec.mkv"
+      kept=$(ffprobe -v error -select_streams v -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$tmpd/dec.mkv")
+      even=$(python3 -c "print(round($kept / $long, 4))")
+      ffmpeg -v error -y -i "$tmpd/dec.mkv" -vf "setpts=N/($even*TB)" -r "$even" -c:v libx264 -preset fast -crf 12 "$tmpd/even.mp4"
+      echo "smoothing: $rep% repeated frames dropped, now an even $even fps"
+      src=$tmpd/even.mp4
+    fi
     turn=""; [[ $rot == ccw ]] && turn="transpose=2,"; [[ $rot == cw ]] && turn="transpose=1,"
     # the screen's own size, and the source's frame rate (up to 60)
     size=$(kscreen-doctor -j 2>/dev/null | python3 -I -c 'import json,sys; o=[o for o in json.load(sys.stdin)["outputs"] if o.get("enabled")][0]; m=[m for m in o["modes"] if m["id"]==o["currentModeId"]][0]; print("%d:%d" % (m["size"]["width"], m["size"]["height"]))' 2>/dev/null || echo 1920:1080)
