@@ -9,7 +9,8 @@
 # (the shell runs --random every shuffle-minutes minutes, 15 here, while the catalog has two or more videos)
 # A video is re-encoded once into ~/.local/share/neon-glass/wallpapers/live: H.264 at the screen's size and the
 # source's frame rate (up to 60), no sound; if its first and last frames differ, the end is crossfaded into the
-# start so the loop has no jump. A still frame is saved next to it (for colours and while paused).
+# start so the loop has no jump. Black bars are detected and cropped off first. A still frame is saved next to it
+# (for colours and while paused).
 set -euo pipefail
 DIR="${XDG_DATA_HOME:-$HOME/.local/share}/neon-glass/wallpapers"; LIVE="$DIR/live"; mkdir -p "$LIVE"
 where=both rot="" catalog=0 src=""
@@ -50,7 +51,18 @@ case "${src,,}" in
     size=$(kscreen-doctor -j 2>/dev/null | python3 -I -c 'import json,sys; o=[o for o in json.load(sys.stdin)["outputs"] if o.get("enabled")][0]; m=[m for m in o["modes"] if m["id"]==o["currentModeId"]][0]; print("%d:%d" % (m["size"]["width"], m["size"]["height"]))' 2>/dev/null || echo 1920:1080)
     fps=$(ffprobe -v error -select_streams v -show_entries stream=r_frame_rate -of csv=p=0 "$src" | python3 -c "import sys; n,d=sys.stdin.read().strip().split('/'); print(min(60, round(int(n)/int(d))))")
     dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
-    fit="${turn}scale=$size:force_original_aspect_ratio=increase:flags=lanczos,crop=$size,fps=$fps"
+    # black bars (letterboxed or pillarboxed videos) are cropped off before filling the screen
+    bars=$(ffmpeg -hide_banner -i "$src" -t 4 -vf "${turn}cropdetect=limit=24:round=2:reset=0" -f null - 2>&1 | grep -o 'crop=[0-9:]*' | tail -1)
+    full=$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0:s=x "$src")
+    [[ -n $turn ]] && full=$(echo "$full" | awk -Fx '{print $2"x"$1}')
+    cut=""
+    if [[ -n $bars ]]; then
+      IFS=: read -r cw ch _ _ <<< "${bars#crop=}"; IFS=x read -r fw fh <<< "$full"
+      # only real bars: more than 2% gone, and the picture keeps at least a quarter of each side (a landscape
+      # clip boxed inside a tall phone frame keeps about a third)
+      if (( (cw * 100 < fw * 98 || ch * 100 < fh * 98) && cw * 4 > fw && ch * 4 > fh )); then cut="$bars,"; echo "cropping black bars: ${full} -> ${cw}x${ch}"; fi
+    fi
+    fit="${turn}${cut}scale=$size:force_original_aspect_ratio=increase:flags=lanczos,crop=$size,fps=$fps"
     # already a seamless loop (first and last frames match, as live-wallpaper sites make them)? then no crossfade
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
     ffmpeg -v error -i "$src" -frames:v 1 -vf "${turn}scale=160:90" "$tmp/a.png"
@@ -63,8 +75,11 @@ a, b = (Image.open(p).convert("L") for p in sys.argv[1:]); print(ImageStat.Stat(
       fade=$(python3 -c "print(round(min(1.0, $dur / 8), 2))")
       filter="[0:v]$fit,split[a][b];[a]trim=$fade:$dur,setpts=PTS-STARTPTS,fps=$fps,settb=1/$fps[m];[b]trim=0:$fade,setpts=PTS-STARTPTS,fps=$fps,settb=1/$fps[h];[m][h]xfade=transition=fade:duration=$fade:offset=$(python3 -c "print(round($dur - 2 * $fade, 3))"),format=yuv420p[v]"
     fi
-    ffmpeg -v error -y -i "$src" -filter_complex "$filter" -map "[v]" -an -c:v libx264 -preset medium -crf 20 -movflags +faststart "$out"
-    ffmpeg -v error -y -ss 1 -i "$out" -frames:v 1 "${out%.mp4}.png"
+    # written under a temporary name and renamed when complete, so the shuffle never picks a half-written video
+    part="${out%.mp4}.part.mp4"
+    ffmpeg -v error -y -i "$src" -filter_complex "$filter" -map "[v]" -an -c:v libx264 -preset medium -crf 20 -movflags +faststart "$part"
+    ffmpeg -v error -y -ss 1 -i "$part" -frames:v 1 "${out%.mp4}.png"
+    mv -f "$part" "$out"
     plugin=org.neonglass.video key=VideoUrl url="file://$out"
     ((catalog)) && { echo "added to the live catalog: $out"; exit 0; } ;;
   *)

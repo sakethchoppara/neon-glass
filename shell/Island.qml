@@ -439,285 +439,303 @@ PanelWindow {
             // ---- media ----
             Layer {
                 shown: win.tab === "media"
-                Column {
-                    x: 168; y: 66
-                    width: 528; spacing: 5
-                    Text {
-                        text: ((win.player ? win.player.identity : "Media") + " · " + (win.svc.playing ? "now playing" : "paused")).toUpperCase()
-                        color: Theme.accent; font { family: Theme.font; pixelSize: 11; weight: Font.Bold; letterSpacing: 1 }
-                    }
-                    Text {
-                        width: parent.width; elide: Text.ElideRight
-                        text: win.player ? (win.player.trackTitle || "Unknown track") : "Nothing playing"
-                        color: Theme.ink; font { family: Theme.font; pixelSize: 22; weight: Font.Bold }
-                    }
-                    Text {
-                        width: parent.width; elide: Text.ElideRight
-                        text: win.player ? [win.player.trackArtist, win.player.trackAlbum].filter(s => s).join(" · ") : "Start a song in any player"
-                        color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
-                    }
-                    Item { width: 1; height: 10 }
+                // built only while this tab is on screen (and while it fades), to keep the shell light
+                Loader {
+                    anchors.fill: parent
+                    active: parent.visible
+                    sourceComponent: Component {
+                        Item {
+                            Column {
+                                x: 168; y: 66
+                                width: 528; spacing: 5
+                                Text {
+                                    text: ((win.player ? win.player.identity : "Media") + " · " + (win.svc.playing ? "now playing" : "paused")).toUpperCase()
+                                    color: Theme.accent; font { family: Theme.font; pixelSize: 11; weight: Font.Bold; letterSpacing: 1 }
+                                }
+                                Text {
+                                    width: parent.width; elide: Text.ElideRight
+                                    text: win.player ? (win.player.trackTitle || "Unknown track") : "Nothing playing"
+                                    color: Theme.ink; font { family: Theme.font; pixelSize: 22; weight: Font.Bold }
+                                }
+                                Text {
+                                    width: parent.width; elide: Text.ElideRight
+                                    text: win.player ? [win.player.trackArtist, win.player.trackAlbum].filter(s => s).join(" · ") : "Start a song in any player"
+                                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                                }
+                                Item { width: 1; height: 10 }
 
-                    // wavy seek bar: the played part is a moving sine wave, the rest a flat line; drag to seek
-                    Item {
-                        id: seek
-                        width: 528; height: 18
-                        property real phase: 0
-                        property real amp: win.svc.playing ? 3.2 : 0
-                        property real dragFrac: -1
-                        readonly property real frac: dragFrac >= 0 ? dragFrac
-                            : (win.player && win.player.length > 0 ? Math.min(1, win.player.position / win.player.length) : 0)
-                        Behavior on amp { NumberAnimation { duration: 400 } }
-                        onFracChanged: wave.requestPaint()
-                        onAmpChanged: wave.requestPaint()
-                        Timer { running: win.open && win.tab === "media" && win.svc.playing; interval: 33; repeat: true; onTriggered: { seek.phase -= 0.13; wave.requestPaint(); } }
-                        Canvas {
-                            id: wave
-                            anchors.fill: parent
-                            onPaint: {
-                                const c = getContext("2d"); c.reset();
-                                const mid = height / 2, x = seek.frac * width;
-                                c.lineCap = "round"; c.lineWidth = 3;
-                                c.strokeStyle = Theme.accent.toString();
-                                c.beginPath(); c.moveTo(1, mid);
-                                for (let i = 2; i <= Math.max(2, x - 6); i += 2) c.lineTo(i, mid + seek.amp * Math.sin(i / 18 * 2 * Math.PI + seek.phase));
-                                c.stroke();
-                                c.strokeStyle = "rgba(255,255,255,0.18)";
-                                c.beginPath(); c.moveTo(Math.min(width, x + 9), mid); c.lineTo(width - 1, mid); c.stroke();
+                                // wavy seek bar: the played part is a moving sine wave, the rest a flat line; drag to seek
+                                Item {
+                                    id: seek
+                                    width: 528; height: 18
+                                    property real phase: 0
+                                    property real amp: win.svc.playing ? 3.2 : 0
+                                    property real dragFrac: -1
+                                    readonly property real frac: dragFrac >= 0 ? dragFrac
+                                        : (win.player && win.player.length > 0 ? Math.min(1, win.player.position / win.player.length) : 0)
+                                    Behavior on amp { NumberAnimation { duration: 400 } }
+                                    onFracChanged: wave.requestPaint()
+                                    onAmpChanged: wave.requestPaint()
+                                    Timer { running: win.open && win.tab === "media" && win.svc.playing; interval: 33; repeat: true; onTriggered: { seek.phase -= 0.13; wave.requestPaint(); } }
+                                    Canvas {
+                                        id: wave
+                                        anchors.fill: parent
+                                        onPaint: {
+                                            const c = getContext("2d"); c.reset();
+                                            const mid = height / 2, x = seek.frac * width;
+                                            c.lineCap = "round"; c.lineWidth = 3;
+                                            c.strokeStyle = Theme.accent.toString();
+                                            c.beginPath(); c.moveTo(1, mid);
+                                            for (let i = 2; i <= Math.max(2, x - 6); i += 2) c.lineTo(i, mid + seek.amp * Math.sin(i / 18 * 2 * Math.PI + seek.phase));
+                                            c.stroke();
+                                            c.strokeStyle = "rgba(255,255,255,0.18)";
+                                            c.beginPath(); c.moveTo(Math.min(width, x + 9), mid); c.lineTo(width - 1, mid); c.stroke();
+                                        }
+                                    }
+                                    Rectangle {
+                                        x: seek.frac * seek.width - 7; y: 2; width: 14; height: 14; radius: 7
+                                        color: "white"
+                                        scale: seekArea.containsMouse || seekArea.pressed ? 1.3 : 1
+                                        Behavior on scale { NumberAnimation { duration: 150 } }
+                                    }
+                                    MouseArea {
+                                        id: seekArea
+                                        anchors.fill: parent; anchors.margins: -6
+                                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        enabled: !!win.player && win.player.canSeek
+                                        function at(mx) { return Math.max(0, Math.min(1, (mx - 6) / seek.width)); }
+                                        onPressed: m => seek.dragFrac = at(m.x)
+                                        onPositionChanged: m => { if (pressed) seek.dragFrac = at(m.x); }
+                                        onReleased: { if (win.player) win.player.position = seek.dragFrac * win.player.length; seek.dragFrac = -1; }
+                                    }
+                                }
+                                Item {
+                                    width: 528; height: 12
+                                    Text { text: win.player ? win.svc.fmt(seek.frac * win.player.length) : "0:00"; color: Theme.ink2; font { family: Theme.font; pixelSize: 11 } }
+                                    Text {
+                                        anchors.right: parent.right
+                                        text: win.player ? "-" + win.svc.fmt(win.player.length - seek.frac * win.player.length) : "-0:00"
+                                        color: Theme.ink2; font { family: Theme.font; pixelSize: 11 }
+                                    }
+                                }
+                            }
+
+                            // controls, left; volume, right
+                            Row {
+                                x: 32; y: 222; height: 52
+                                spacing: 30
+                                CtlButton { icon: "shuffle"; on: !!win.player && win.player.shuffle; onClicked: if (win.player && win.player.shuffleSupported) win.player.shuffle = !win.player.shuffle }
+                                CtlButton { icon: "prev"; onClicked: if (win.player) win.player.previous() }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 50; height: 50; radius: 25
+                                    color: Theme.accent
+                                    scale: ppTap.pressed ? 0.93 : 1
+                                    Behavior on scale { NumberAnimation { duration: 120 } }
+                                    Icon { anchors.centerIn: parent; name: win.svc.playing ? "pause" : "play"; size: 20; color: "#0a0a0a" }
+                                    TapHandler { id: ppTap; onTapped: if (win.player) win.player.togglePlaying() }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                }
+                                CtlButton { icon: "next"; onClicked: if (win.player) win.player.next() }
+                                CtlButton {
+                                    icon: "repeat"
+                                    on: !!win.player && win.player.loopState !== 0
+                                    onClicked: if (win.player && win.player.loopSupported) win.player.loopState = (win.player.loopState + 1) % 3
+                                }
+                            }
+                            Row {
+                                anchors { right: parent.right; rightMargin: 24 }
+                                y: 240; spacing: 12
+                                Icon { anchors.verticalCenter: parent.verticalCenter; name: win.svc.muted ? "mute" : "vol"; size: 16; color: Theme.ink; opacity: 0.8 }
+                                Slider { anchors.verticalCenter: parent.verticalCenter; width: 200; value: win.svc.volume; onMoved: v => win.svc.setVolume(v) }
+                                Text { anchors.verticalCenter: parent.verticalCenter; width: 34; text: Math.round(win.svc.volume * 100) + "%"; color: Theme.ink2; font { family: Theme.font; pixelSize: 11 } }
                             }
                         }
-                        Rectangle {
-                            x: seek.frac * seek.width - 7; y: 2; width: 14; height: 14; radius: 7
-                            color: "white"
-                            scale: seekArea.containsMouse || seekArea.pressed ? 1.3 : 1
-                            Behavior on scale { NumberAnimation { duration: 150 } }
-                        }
-                        MouseArea {
-                            id: seekArea
-                            anchors.fill: parent; anchors.margins: -6
-                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            enabled: !!win.player && win.player.canSeek
-                            function at(mx) { return Math.max(0, Math.min(1, (mx - 6) / seek.width)); }
-                            onPressed: m => seek.dragFrac = at(m.x)
-                            onPositionChanged: m => { if (pressed) seek.dragFrac = at(m.x); }
-                            onReleased: { if (win.player) win.player.position = seek.dragFrac * win.player.length; seek.dragFrac = -1; }
-                        }
                     }
-                    Item {
-                        width: 528; height: 12
-                        Text { text: win.player ? win.svc.fmt(seek.frac * win.player.length) : "0:00"; color: Theme.ink2; font { family: Theme.font; pixelSize: 11 } }
-                        Text {
-                            anchors.right: parent.right
-                            text: win.player ? "-" + win.svc.fmt(win.player.length - seek.frac * win.player.length) : "-0:00"
-                            color: Theme.ink2; font { family: Theme.font; pixelSize: 11 }
-                        }
-                    }
-                }
-
-                // controls, left; volume, right
-                Row {
-                    x: 32; y: 222; height: 52
-                    spacing: 30
-                    CtlButton { icon: "shuffle"; on: !!win.player && win.player.shuffle; onClicked: if (win.player && win.player.shuffleSupported) win.player.shuffle = !win.player.shuffle }
-                    CtlButton { icon: "prev"; onClicked: if (win.player) win.player.previous() }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 50; height: 50; radius: 25
-                        color: Theme.accent
-                        scale: ppTap.pressed ? 0.93 : 1
-                        Behavior on scale { NumberAnimation { duration: 120 } }
-                        Icon { anchors.centerIn: parent; name: win.svc.playing ? "pause" : "play"; size: 20; color: "#0a0a0a" }
-                        TapHandler { id: ppTap; onTapped: if (win.player) win.player.togglePlaying() }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    }
-                    CtlButton { icon: "next"; onClicked: if (win.player) win.player.next() }
-                    CtlButton {
-                        icon: "repeat"
-                        on: !!win.player && win.player.loopState !== 0
-                        onClicked: if (win.player && win.player.loopSupported) win.player.loopState = (win.player.loopState + 1) % 3
-                    }
-                }
-                Row {
-                    anchors { right: parent.right; rightMargin: 24 }
-                    y: 240; spacing: 12
-                    Icon { anchors.verticalCenter: parent.verticalCenter; name: win.svc.muted ? "mute" : "vol"; size: 16; color: Theme.ink; opacity: 0.8 }
-                    Slider { anchors.verticalCenter: parent.verticalCenter; width: 200; value: win.svc.volume; onMoved: v => win.svc.setVolume(v) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; width: 34; text: Math.round(win.svc.volume * 100) + "%"; color: Theme.ink2; font { family: Theme.font; pixelSize: 11 } }
                 }
             }
 
             // ---- calendar: today, a picked day's agenda, or one event's details ----
             Layer {
                 shown: win.tab === "calendar"
+                // built only while this tab is on screen (and while it fades), to keep the shell light
+                Loader {
+                    anchors.fill: parent
+                    active: parent.visible
+                    sourceComponent: Component {
+                        Item {
 
-                // today: the clock, the date and what is coming up
-                Layer {
-                    shown: !win.calDay && !win.calEvent
-                    Column {
-                        x: 28; y: 70; spacing: 8
-                        Row {
-                            spacing: 8
-                            Text { id: bigTime; text: Qt.formatTime(clock.date, "HH:mm"); color: Theme.ink; font { family: Theme.font; pixelSize: 64; weight: Font.Bold } }
-                            Text { anchors.baseline: bigTime.baseline; text: Qt.formatTime(clock.date, "ss"); color: Theme.accent; font { family: Theme.font; pixelSize: 18; weight: Font.Bold } }
-                        }
-                        Text { text: Qt.formatDate(clock.date, "dddd, d MMMM"); color: Theme.ink; font { family: Theme.font; pixelSize: 18; weight: Font.DemiBold } }
-                        Text {
-                            readonly property int day: Math.round((new Date(clock.date.getFullYear(), clock.date.getMonth(), clock.date.getDate()) - new Date(clock.date.getFullYear(), 0, 1)) / 864e5) + 1
-                            text: "Week " + win.svc.isoWeek(clock.date) + "  ·  day " + day
-                            color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
-                        }
-                    }
-                    Column {
-                        x: 28; y: 212; width: 344; spacing: 2
-                        Text {
-                            visible: win.svc.upcoming.length === 0
-                            text: win.svc.events.length === 0 ? "No calendar connected" : "Nothing coming up"
-                            color: Theme.ink2; font { family: Theme.font; pixelSize: 12 }
-                        }
-                        Repeater {
-                            model: win.svc.upcoming.slice(0, 3)
-                            EventRow { width: 344; showDay: true }
-                        }
-                    }
-                }
-
-                // a picked day: its events
-                Layer {
-                    shown: !!win.calDay && !win.calEvent
-                    Item {
-                        x: 28; y: 62; width: 344; height: 32
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: win.calDay ? Qt.formatDate(win.calDay, "dddd, d MMMM") : ""
-                            color: Theme.ink; font { family: Theme.font; pixelSize: 16; weight: Font.Bold }
-                        }
-                        Text {
-                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                            text: "Today"; color: todayHover.containsMouse ? Theme.accent : Theme.ink2
-                            font { family: Theme.font; pixelSize: 12; weight: Font.Medium }
-                            MouseArea { id: todayHover; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.calDay = null }
-                        }
-                    }
-                    Text {
-                        visible: dayList.count === 0
-                        x: 28; y: 110
-                        text: "No events"; color: Theme.ink2; font { family: Theme.font; pixelSize: 12 }
-                    }
-                    ListView {
-                        id: dayList
-                        x: 28; y: 100; width: 344; height: 186
-                        clip: true; spacing: 2
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: win.calDay ? win.svc.eventsOn(win.calDay) : []
-                        delegate: EventRow { width: dayList.width; showDay: false }
-                    }
-                }
-
-                MonthCalendar {
-                    visible: !win.calEvent
-                    x: 400; y: 62; width: 296
-                    today: clock.date
-                    marks: win.svc.eventDays
-                    selected: win.calDay
-                    onPicked: day => win.calDay = day
-                }
-
-                // one event: everything the calendar knows about it
-                Layer {
-                    shown: !!win.calEvent
-                    readonly property var e: win.calEvent || ({})
-                    Item {
-                        x: 24; y: 62; width: 672; height: 40
-                        Rectangle {
-                            width: 32; height: 32; radius: 10; anchors.verticalCenter: parent.verticalCenter
-                            color: evBack.containsMouse ? Theme.tile : "transparent"; border.color: Theme.line
-                            Text { anchors.centerIn: parent; text: "‹"; color: Theme.ink; font { family: Theme.font; pixelSize: 20; weight: Font.Bold } }
-                            MouseArea { id: evBack; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.calEvent = null }
-                        }
-                        Column {
-                            x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; spacing: 1
-                            Text { width: parent.width; elide: Text.ElideRight; text: win.calEvent ? win.calEvent.title : ""; color: Theme.ink; font { family: Theme.font; pixelSize: 16; weight: Font.Bold } }
-                            Text {
-                                width: parent.width; elide: Text.ElideRight
-                                text: win.calEvent ? win.svc.eventSpan(win.calEvent) + "  ·  " + win.calEvent.cal : ""
-                                color: Theme.accent; font { family: Theme.font; pixelSize: 11; weight: Font.Bold }
-                            }
-                        }
-                    }
-                    // location and description (scrolls)
-                    Flickable {
-                        id: evText
-                        x: 24; y: 112; width: 400; height: 172
-                        clip: true; contentHeight: evCol.implicitHeight
-                        boundsBehavior: Flickable.StopAtBounds
-                        Column {
-                            id: evCol
-                            width: evText.width - 10; spacing: 10
-                            Row {
-                                visible: !!(win.calEvent && win.calEvent.location)
-                                spacing: 8
-                                Text { text: "⌖"; color: Theme.accent; font { family: Theme.font; pixelSize: 13 } }
-                                Text { width: evCol.width - 24; wrapMode: Text.Wrap; text: win.calEvent ? win.calEvent.location : ""; color: Theme.ink; font { family: Theme.font; pixelSize: 12 } }
-                            }
-                            Text {
-                                width: evCol.width; wrapMode: Text.Wrap
-                                text: win.calEvent && win.calEvent.description ? win.calEvent.description : "No description"
-                                color: win.calEvent && win.calEvent.description ? Theme.ink2 : Qt.rgba(1, 1, 1, 0.35)
-                                font { family: Theme.font; pixelSize: 12 }
-                                lineHeight: 1.15
-                            }
-                        }
-                        Rectangle {
-                            visible: evText.contentHeight > evText.height
-                            x: evText.width - 3; width: 3; radius: 2
-                            y: evText.visibleArea.yPosition * evText.height
-                            height: evText.visibleArea.heightRatio * evText.height
-                            color: Theme.alpha(Theme.accent, 0.6)
-                        }
-                    }
-                    // links, attachments and people
-                    Flickable {
-                        id: evSide
-                        x: 444; y: 112; width: 252; height: 172
-                        clip: true; contentHeight: sideCol.implicitHeight
-                        boundsBehavior: Flickable.StopAtBounds
-                        Column {
-                            id: sideCol
-                            width: evSide.width; spacing: 6
-                            Repeater {
-                                model: win.calEvent ? win.calEvent.links.concat(win.calEvent.attachments.map(a => ({ text: "📎 " + a.name, url: a.url }))) : []
-                                Rectangle {
-                                    required property var modelData
-                                    required property int index
-                                    width: sideCol.width; height: 34; radius: 11
-                                    color: index === 0 && modelData.text.indexOf("Join") === 0 ? Theme.accent : linkHover.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Theme.tile
-                                    border.color: Theme.line
-                                    Text {
-                                        anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                                        elide: Text.ElideRight
-                                        text: modelData.text
-                                        color: parent.color === Theme.accent ? "#0a0a0a" : Theme.ink
-                                        font { family: Theme.font; pixelSize: 12; weight: Font.DemiBold }
+                            // today: the clock, the date and what is coming up
+                            Layer {
+                                shown: !win.calDay && !win.calEvent
+                                Column {
+                                    x: 28; y: 70; spacing: 8
+                                    Row {
+                                        spacing: 8
+                                        Text { id: bigTime; text: Qt.formatTime(clock.date, "HH:mm"); color: Theme.ink; font { family: Theme.font; pixelSize: 64; weight: Font.Bold } }
+                                        Text { anchors.baseline: bigTime.baseline; text: Qt.formatTime(clock.date, "ss"); color: Theme.accent; font { family: Theme.font; pixelSize: 18; weight: Font.Bold } }
                                     }
-                                    MouseArea {
-                                        id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: { Quickshell.execDetached(["xdg-open", modelData.url]); win.open = false; }
+                                    Text { text: Qt.formatDate(clock.date, "dddd, d MMMM"); color: Theme.ink; font { family: Theme.font; pixelSize: 18; weight: Font.DemiBold } }
+                                    Text {
+                                        readonly property int day: Math.round((new Date(clock.date.getFullYear(), clock.date.getMonth(), clock.date.getDate()) - new Date(clock.date.getFullYear(), 0, 1)) / 864e5) + 1
+                                        text: "Week " + win.svc.isoWeek(clock.date) + "  ·  day " + day
+                                        color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                                    }
+                                }
+                                Column {
+                                    x: 28; y: 212; width: 344; spacing: 2
+                                    Text {
+                                        visible: win.svc.upcoming.length === 0
+                                        text: win.svc.events.length === 0 ? "No calendar connected" : "Nothing coming up"
+                                        color: Theme.ink2; font { family: Theme.font; pixelSize: 12 }
+                                    }
+                                    Repeater {
+                                        model: win.svc.upcoming.slice(0, 3)
+                                        EventRow { width: 344; showDay: true }
                                     }
                                 }
                             }
-                            Text {
-                                visible: !!(win.calEvent && (win.calEvent.organizer || win.calEvent.attendees.length))
-                                topPadding: 4
-                                text: "PEOPLE"; color: Theme.ink2; font { family: Theme.font; pixelSize: 10; weight: Font.Bold; letterSpacing: 1 }
-                            }
-                            Repeater {
-                                model: win.calEvent ? [win.calEvent.organizer].concat(win.calEvent.attendees.filter(a => a !== win.calEvent.organizer)).filter(x => x) : []
+
+                            // a picked day: its events
+                            Layer {
+                                shown: !!win.calDay && !win.calEvent
+                                Item {
+                                    x: 28; y: 62; width: 344; height: 32
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: win.calDay ? Qt.formatDate(win.calDay, "dddd, d MMMM") : ""
+                                        color: Theme.ink; font { family: Theme.font; pixelSize: 16; weight: Font.Bold }
+                                    }
+                                    Text {
+                                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                        text: "Today"; color: todayHover.containsMouse ? Theme.accent : Theme.ink2
+                                        font { family: Theme.font; pixelSize: 12; weight: Font.Medium }
+                                        MouseArea { id: todayHover; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.calDay = null }
+                                    }
+                                }
                                 Text {
-                                    required property string modelData
-                                    required property int index
-                                    width: sideCol.width; elide: Text.ElideRight
-                                    text: modelData + (index === 0 && win.calEvent.organizer ? "  · organiser" : "")
-                                    color: Theme.ink; font { family: Theme.font; pixelSize: 12 }
+                                    visible: dayList.count === 0
+                                    x: 28; y: 110
+                                    text: "No events"; color: Theme.ink2; font { family: Theme.font; pixelSize: 12 }
+                                }
+                                ListView {
+                                    id: dayList
+                                    x: 28; y: 100; width: 344; height: 186
+                                    clip: true; spacing: 2
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    model: win.calDay ? win.svc.eventsOn(win.calDay) : []
+                                    delegate: EventRow { width: dayList.width; showDay: false }
+                                }
+                            }
+
+                            MonthCalendar {
+                                visible: !win.calEvent
+                                x: 400; y: 62; width: 296
+                                today: clock.date
+                                marks: win.svc.eventDays
+                                selected: win.calDay
+                                onPicked: day => win.calDay = day
+                            }
+
+                            // one event: everything the calendar knows about it
+                            Layer {
+                                shown: !!win.calEvent
+                                readonly property var e: win.calEvent || ({})
+                                Item {
+                                    x: 24; y: 62; width: 672; height: 40
+                                    Rectangle {
+                                        width: 32; height: 32; radius: 10; anchors.verticalCenter: parent.verticalCenter
+                                        color: evBack.containsMouse ? Theme.tile : "transparent"; border.color: Theme.line
+                                        Text { anchors.centerIn: parent; text: "‹"; color: Theme.ink; font { family: Theme.font; pixelSize: 20; weight: Font.Bold } }
+                                        MouseArea { id: evBack; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.calEvent = null }
+                                    }
+                                    Column {
+                                        x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; spacing: 1
+                                        Text { width: parent.width; elide: Text.ElideRight; text: win.calEvent ? win.calEvent.title : ""; color: Theme.ink; font { family: Theme.font; pixelSize: 16; weight: Font.Bold } }
+                                        Text {
+                                            width: parent.width; elide: Text.ElideRight
+                                            text: win.calEvent ? win.svc.eventSpan(win.calEvent) + "  ·  " + win.calEvent.cal : ""
+                                            color: Theme.accent; font { family: Theme.font; pixelSize: 11; weight: Font.Bold }
+                                        }
+                                    }
+                                }
+                                // location and description (scrolls)
+                                Flickable {
+                                    id: evText
+                                    x: 24; y: 112; width: 400; height: 172
+                                    clip: true; contentHeight: evCol.implicitHeight
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    Column {
+                                        id: evCol
+                                        width: evText.width - 10; spacing: 10
+                                        Row {
+                                            visible: !!(win.calEvent && win.calEvent.location)
+                                            spacing: 8
+                                            Text { text: "⌖"; color: Theme.accent; font { family: Theme.font; pixelSize: 13 } }
+                                            Text { width: evCol.width - 24; wrapMode: Text.Wrap; text: win.calEvent ? win.calEvent.location : ""; color: Theme.ink; font { family: Theme.font; pixelSize: 12 } }
+                                        }
+                                        Text {
+                                            width: evCol.width; wrapMode: Text.Wrap
+                                            text: win.calEvent && win.calEvent.description ? win.calEvent.description : "No description"
+                                            color: win.calEvent && win.calEvent.description ? Theme.ink2 : Qt.rgba(1, 1, 1, 0.35)
+                                            font { family: Theme.font; pixelSize: 12 }
+                                            lineHeight: 1.15
+                                        }
+                                    }
+                                    Rectangle {
+                                        visible: evText.contentHeight > evText.height
+                                        x: evText.width - 3; width: 3; radius: 2
+                                        y: evText.visibleArea.yPosition * evText.height
+                                        height: evText.visibleArea.heightRatio * evText.height
+                                        color: Theme.alpha(Theme.accent, 0.6)
+                                    }
+                                }
+                                // links, attachments and people
+                                Flickable {
+                                    id: evSide
+                                    x: 444; y: 112; width: 252; height: 172
+                                    clip: true; contentHeight: sideCol.implicitHeight
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    Column {
+                                        id: sideCol
+                                        width: evSide.width; spacing: 6
+                                        Repeater {
+                                            model: win.calEvent ? win.calEvent.links.concat(win.calEvent.attachments.map(a => ({ text: "📎 " + a.name, url: a.url }))) : []
+                                            Rectangle {
+                                                required property var modelData
+                                                required property int index
+                                                width: sideCol.width; height: 34; radius: 11
+                                                color: index === 0 && modelData.text.indexOf("Join") === 0 ? Theme.accent : linkHover.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Theme.tile
+                                                border.color: Theme.line
+                                                Text {
+                                                    anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                                    elide: Text.ElideRight
+                                                    text: modelData.text
+                                                    color: parent.color === Theme.accent ? "#0a0a0a" : Theme.ink
+                                                    font { family: Theme.font; pixelSize: 12; weight: Font.DemiBold }
+                                                }
+                                                MouseArea {
+                                                    id: linkHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    onClicked: { Quickshell.execDetached(["xdg-open", modelData.url]); win.open = false; }
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            visible: !!(win.calEvent && (win.calEvent.organizer || win.calEvent.attendees.length))
+                                            topPadding: 4
+                                            text: "PEOPLE"; color: Theme.ink2; font { family: Theme.font; pixelSize: 10; weight: Font.Bold; letterSpacing: 1 }
+                                        }
+                                        Repeater {
+                                            model: win.calEvent ? [win.calEvent.organizer].concat(win.calEvent.attendees.filter(a => a !== win.calEvent.organizer)).filter(x => x) : []
+                                            Text {
+                                                required property string modelData
+                                                required property int index
+                                                width: sideCol.width; elide: Text.ElideRight
+                                                text: modelData + (index === 0 && win.calEvent.organizer ? "  · organiser" : "")
+                                                color: Theme.ink; font { family: Theme.font; pixelSize: 12 }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -728,227 +746,236 @@ PanelWindow {
             // ---- system ----
             Layer {
                 shown: win.tab === "system"
-                // the toggles, meters and tray
-                Layer {
-                    shown: win.sub === ""
-                    Column {
-                        x: 24; y: 66; width: 320; spacing: 12
-                        Column {
-                            width: 320; spacing: 6
-                            StatLabel { width: 320; label: "CPU"; value: win.svc.cpu + "%" }
-                            Canvas {
-                                id: spark
-                                width: 320; height: 34
-                                onVisibleChanged: if (visible) requestPaint()
-                                Connections { target: win.svc; function onCpuHistoryChanged() { if (win.open && win.tab === "system") spark.requestPaint(); } }
-                                onPaint: {
-                                    const c = getContext("2d"); c.reset();
-                                    const h = win.svc.cpuHistory; if (h.length < 2) return;
-                                    c.strokeStyle = Theme.accent.toString(); c.lineWidth = 1.6; c.lineJoin = "round";
-                                    c.beginPath();
-                                    h.forEach((v, i) => { const x = i * width / (h.length - 1), y = height - 2 - (height - 4) * v / 100; i ? c.lineTo(x, y) : c.moveTo(x, y); });
-                                    c.stroke();
+                // built only while this tab is on screen (and while it fades), to keep the shell light
+                Loader {
+                    anchors.fill: parent
+                    active: parent.visible
+                    sourceComponent: Component {
+                        Item {
+                            // the toggles, meters and tray
+                            Layer {
+                                shown: win.sub === ""
+                                Column {
+                                    x: 24; y: 66; width: 320; spacing: 12
+                                    Column {
+                                        width: 320; spacing: 6
+                                        StatLabel { width: 320; label: "CPU"; value: win.svc.cpu + "%" }
+                                        Canvas {
+                                            id: spark
+                                            width: 320; height: 34
+                                            onVisibleChanged: if (visible) requestPaint()
+                                            Connections { target: win.svc; function onCpuHistoryChanged() { if (win.open && win.tab === "system") spark.requestPaint(); } }
+                                            onPaint: {
+                                                const c = getContext("2d"); c.reset();
+                                                const h = win.svc.cpuHistory; if (h.length < 2) return;
+                                                c.strokeStyle = Theme.accent.toString(); c.lineWidth = 1.6; c.lineJoin = "round";
+                                                c.beginPath();
+                                                h.forEach((v, i) => { const x = i * width / (h.length - 1), y = height - 2 - (height - 4) * v / 100; i ? c.lineTo(x, y) : c.moveTo(x, y); });
+                                                c.stroke();
+                                            }
+                                        }
+                                    }
+                                    Meter { width: 320; label: "Memory"; value: win.svc.memUsed + " / " + win.svc.memTotal + " GB"; frac: win.svc.memPct / 100 }
+                                    Meter { width: 320; label: "Temp"; value: win.svc.temp + "°C"; frac: Math.min(1, win.svc.temp / 100) }
+                                    Meter {
+                                        width: 320; label: "Battery"
+                                        value: win.svc.batteryPct + "%" + (win.svc.charging ? " · charging" : win.svc.timeToEmpty > 0 ? " · " + Math.floor(win.svc.timeToEmpty / 3600) + "h " + Math.floor(win.svc.timeToEmpty % 3600 / 60) + "m left" : "")
+                                        frac: Math.max(0, win.svc.batteryPct) / 100
+                                    }
+                                }
+                                Grid {
+                                    x: 376; y: 66
+                                    columns: 2; spacing: 8
+                                    Toggle { label: "Wi-Fi"; icon: "wifi"; on: win.svc.wifiOn; page: "wifi"; onClicked: win.svc.setWifi(!win.svc.wifiOn) }
+                                    Toggle { label: "Bluetooth"; icon: "bt"; on: win.svc.btOn; page: "bt"; onClicked: win.svc.setBt(!win.svc.btOn) }
+                                    Toggle { label: "Focus"; icon: "moon"; on: win.svc.focus; onClicked: win.svc.focus = !win.svc.focus }
+                                    Toggle {
+                                        id: night
+                                        label: "Night light"; icon: "night"; on: nightOn
+                                        property bool nightOn: false
+                                        onClicked: { nightOn = !nightOn; Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/org/kde/KWin/NightLight", "org.kde.KWin.NightLight." + (nightOn ? "preview" : "stopPreview"), "3400"]); }
+                                    }
+                                }
+                                Toggle {
+                                    x: 376; y: 162; width: 308
+                                    label: "Power saver"; icon: "leaf"; on: win.svc.powerSaver
+                                    onClicked: win.svc.setPowerSaver(!win.svc.powerSaver)
+                                }
+
+                                // tray apps (left click: open, middle: secondary action, right: menu) and lock
+                                Rectangle {
+                                    x: 376; y: 214; width: 308; height: 44; radius: 14
+                                    color: Theme.tile; border.color: Theme.line
+                                    Text {
+                                        visible: SystemTray.items.values.length === 0
+                                        x: 14; anchors.verticalCenter: parent.verticalCenter
+                                        text: "No tray apps"; color: Theme.ink2; font { family: Theme.font; pixelSize: 12 }
+                                    }
+                                    Row {
+                                        x: 14; anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 14
+                                        Repeater {
+                                            model: SystemTray.items
+                                            Item {
+                                                id: trayItem
+                                                required property var modelData
+                                                width: 18; height: 18
+                                                Image {
+                                                    anchors.fill: parent
+                                                    source: trayItem.modelData.icon
+                                                    sourceSize: Qt.size(36, 36)
+                                                    opacity: trayHover.hovered ? 1 : 0.8
+                                                }
+                                                HoverHandler { id: trayHover; cursorShape: Qt.PointingHandCursor }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                                    onClicked: m => {
+                                                        const it = trayItem.modelData;
+                                                        if (m.button === Qt.RightButton || it.onlyMenu) {
+                                                            const p = mapToItem(win.contentItem, 0, height + 8);
+                                                            if (it.hasMenu) it.display(win, p.x, p.y);
+                                                        } else if (m.button === Qt.MiddleButton) it.secondaryActivate();
+                                                        else it.activate();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                                        width: 76; height: 32; radius: 10
+                                        color: lockHover.hovered ? Theme.alpha(Theme.accent, 0.14) : "transparent"
+                                        border.color: lockHover.hovered ? Theme.alpha(Theme.accent, 0.4) : Theme.line
+                                        Row {
+                                            anchors.centerIn: parent; spacing: 6
+                                            Icon { anchors.verticalCenter: parent.verticalCenter; name: "lock"; size: 14; color: lockHover.hovered ? Theme.accent : Theme.ink }
+                                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Lock"; color: lockHover.hovered ? Theme.accent : Theme.ink; font { family: Theme.font; pixelSize: 12; weight: Font.Medium } }
+                                        }
+                                        HoverHandler { id: lockHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: { win.open = false; Quickshell.execDetached(["loginctl", "lock-session"]); } }
+                                    }
                                 }
                             }
-                        }
-                        Meter { width: 320; label: "Memory"; value: win.svc.memUsed + " / " + win.svc.memTotal + " GB"; frac: win.svc.memPct / 100 }
-                        Meter { width: 320; label: "Temp"; value: win.svc.temp + "°C"; frac: Math.min(1, win.svc.temp / 100) }
-                        Meter {
-                            width: 320; label: "Battery"
-                            value: win.svc.batteryPct + "%" + (win.svc.charging ? " · charging" : win.svc.timeToEmpty > 0 ? " · " + Math.floor(win.svc.timeToEmpty / 3600) + "h " + Math.floor(win.svc.timeToEmpty % 3600 / 60) + "m left" : "")
-                            frac: Math.max(0, win.svc.batteryPct) / 100
-                        }
-                    }
-                    Grid {
-                        x: 376; y: 66
-                        columns: 2; spacing: 8
-                        Toggle { label: "Wi-Fi"; icon: "wifi"; on: win.svc.wifiOn; page: "wifi"; onClicked: win.svc.setWifi(!win.svc.wifiOn) }
-                        Toggle { label: "Bluetooth"; icon: "bt"; on: win.svc.btOn; page: "bt"; onClicked: win.svc.setBt(!win.svc.btOn) }
-                        Toggle { label: "Focus"; icon: "moon"; on: win.svc.focus; onClicked: win.svc.focus = !win.svc.focus }
-                        Toggle {
-                            id: night
-                            label: "Night light"; icon: "night"; on: nightOn
-                            property bool nightOn: false
-                            onClicked: { nightOn = !nightOn; Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/org/kde/KWin/NightLight", "org.kde.KWin.NightLight." + (nightOn ? "preview" : "stopPreview"), "3400"]); }
-                        }
-                    }
-                    Toggle {
-                        x: 376; y: 162; width: 308
-                        label: "Power saver"; icon: "leaf"; on: win.svc.powerSaver
-                        onClicked: win.svc.setPowerSaver(!win.svc.powerSaver)
-                    }
 
-                    // tray apps (left click: open, middle: secondary action, right: menu) and lock
-                    Rectangle {
-                        x: 376; y: 214; width: 308; height: 44; radius: 14
-                        color: Theme.tile; border.color: Theme.line
-                        Text {
-                            visible: SystemTray.items.values.length === 0
-                            x: 14; anchors.verticalCenter: parent.verticalCenter
-                            text: "No tray apps"; color: Theme.ink2; font { family: Theme.font; pixelSize: 12 }
-                        }
-                        Row {
-                            x: 14; anchors.verticalCenter: parent.verticalCenter
-                            spacing: 14
-                            Repeater {
-                                model: SystemTray.items
-                                Item {
-                                    id: trayItem
-                                    required property var modelData
-                                    width: 18; height: 18
-                                    Image {
-                                        anchors.fill: parent
-                                        source: trayItem.modelData.icon
-                                        sourceSize: Qt.size(36, 36)
-                                        opacity: trayHover.hovered ? 1 : 0.8
-                                    }
-                                    HoverHandler { id: trayHover; cursorShape: Qt.PointingHandCursor }
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                                        onClicked: m => {
-                                            const it = trayItem.modelData;
-                                            if (m.button === Qt.RightButton || it.onlyMenu) {
-                                                const p = mapToItem(win.contentItem, 0, height + 8);
-                                                if (it.hasMenu) it.display(win, p.x, p.y);
-                                            } else if (m.button === Qt.MiddleButton) it.secondaryActivate();
-                                            else it.activate();
+                            // ---- Wi-Fi page ----
+                            Layer {
+                                shown: win.sub === "wifi"
+                                PageHeader {
+                                    title: "Wi-Fi"
+                                    sub: { const a = win.svc.wifiNetworks.filter(n => n.active)[0]; return !win.svc.wifiOn ? "Off" : a ? "Connected to " + a.ssid : "Not connected"; }
+                                    on: win.svc.wifiOn
+                                    settings: "kcm_networkmanagement"
+                                    onSwitched: win.svc.setWifi(!win.svc.wifiOn)
+                                }
+                                Text {
+                                    visible: !win.svc.wifiOn || win.svc.wifiNetworks.length === 0
+                                    x: 24; y: 120
+                                    text: win.svc.wifiOn ? "Looking for networks…" : "Wi-Fi is off"
+                                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                                }
+                                ListView {
+                                    id: netList
+                                    visible: win.svc.wifiOn
+                                    x: 24; y: 106; width: 672
+                                    height: win.joinSsid ? 120 : 178
+                                    clip: true; spacing: 6
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    model: win.svc.wifiNetworks
+                                    delegate: QuickRow {
+                                        required property var modelData
+                                        width: netList.width
+                                        icon: "wifi"
+                                        iconOpacity: 0.35 + 0.65 * modelData.signal / 100
+                                        title: modelData.ssid
+                                        secure: modelData.secure
+                                        active: modelData.active
+                                        label: win.svc.wifiBusy === modelData.ssid ? "Connecting…"
+                                             : win.svc.wifiError === modelData.ssid ? (modelData.secure ? "Wrong password?" : "Couldn't connect")
+                                             : modelData.active ? (hovered ? "Disconnect" : "Connected")
+                                             : modelData.saved ? "Saved" : ""
+                                        warn: win.svc.wifiError === modelData.ssid
+                                        onTapped: {
+                                            if (modelData.active) win.svc.wifiDisconnect();
+                                            else if (modelData.secure && (!modelData.saved || win.svc.wifiError === modelData.ssid)) { win.joinSsid = modelData.ssid; pw.text = ""; pw.forceActiveFocus(); }
+                                            else win.svc.wifiConnect(modelData);
                                         }
                                     }
                                 }
+                                // password for a new secured network
+                                Rectangle {
+                                    visible: win.joinSsid !== ""
+                                    x: 24; y: 236; width: 672; height: 44; radius: 14
+                                    color: Theme.tile; border.color: pw.activeFocus ? Theme.alpha(Theme.accent, 0.5) : Theme.line
+                                    Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "lock"; size: 14; color: Theme.accent }
+                                    TextInput {
+                                        id: pw
+                                        x: 38; anchors.verticalCenter: parent.verticalCenter; width: 420
+                                        echoMode: showPw.on ? TextInput.Normal : TextInput.Password
+                                        passwordCharacter: "■"
+                                        color: Theme.ink; selectionColor: Theme.alpha(Theme.accent, 0.4)
+                                        font { family: Theme.font; pixelSize: 13 }
+                                        onActiveFocusChanged: win.typing = activeFocus
+                                        onAccepted: join()
+                                        Keys.onEscapePressed: win.joinSsid = ""
+                                        function join() {
+                                            const n = win.svc.wifiNetworks.filter(x => x.ssid === win.joinSsid)[0];
+                                            if (n && text.length) win.svc.wifiConnect(n, text);
+                                            text = ""; win.joinSsid = ""; focus = false;
+                                        }
+                                        Text {
+                                            visible: !pw.text.length
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "Password for " + win.joinSsid
+                                            color: Theme.ink2; font: pw.font
+                                        }
+                                    }
+                                    Row {
+                                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                                        spacing: 6
+                                        SmallButton { id: showPw; property bool on: false; label: on ? "Hide" : "Show"; onClicked: on = !on }
+                                        SmallButton { label: "Cancel"; onClicked: { pw.text = ""; win.joinSsid = ""; } }
+                                        SmallButton { label: "Join"; primary: true; onClicked: pw.join() }
+                                    }
+                                }
                             }
-                        }
-                        Rectangle {
-                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            width: 76; height: 32; radius: 10
-                            color: lockHover.hovered ? Theme.alpha(Theme.accent, 0.14) : "transparent"
-                            border.color: lockHover.hovered ? Theme.alpha(Theme.accent, 0.4) : Theme.line
-                            Row {
-                                anchors.centerIn: parent; spacing: 6
-                                Icon { anchors.verticalCenter: parent.verticalCenter; name: "lock"; size: 14; color: lockHover.hovered ? Theme.accent : Theme.ink }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: "Lock"; color: lockHover.hovered ? Theme.accent : Theme.ink; font { family: Theme.font; pixelSize: 12; weight: Font.Medium } }
-                            }
-                            HoverHandler { id: lockHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { win.open = false; Quickshell.execDetached(["loginctl", "lock-session"]); } }
-                        }
-                    }
-                }
 
-                // ---- Wi-Fi page ----
-                Layer {
-                    shown: win.sub === "wifi"
-                    PageHeader {
-                        title: "Wi-Fi"
-                        sub: { const a = win.svc.wifiNetworks.filter(n => n.active)[0]; return !win.svc.wifiOn ? "Off" : a ? "Connected to " + a.ssid : "Not connected"; }
-                        on: win.svc.wifiOn
-                        settings: "kcm_networkmanagement"
-                        onSwitched: win.svc.setWifi(!win.svc.wifiOn)
-                    }
-                    Text {
-                        visible: !win.svc.wifiOn || win.svc.wifiNetworks.length === 0
-                        x: 24; y: 120
-                        text: win.svc.wifiOn ? "Looking for networks…" : "Wi-Fi is off"
-                        color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
-                    }
-                    ListView {
-                        id: netList
-                        visible: win.svc.wifiOn
-                        x: 24; y: 106; width: 672
-                        height: win.joinSsid ? 120 : 178
-                        clip: true; spacing: 6
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: win.svc.wifiNetworks
-                        delegate: QuickRow {
-                            required property var modelData
-                            width: netList.width
-                            icon: "wifi"
-                            iconOpacity: 0.35 + 0.65 * modelData.signal / 100
-                            title: modelData.ssid
-                            secure: modelData.secure
-                            active: modelData.active
-                            label: win.svc.wifiBusy === modelData.ssid ? "Connecting…"
-                                 : win.svc.wifiError === modelData.ssid ? (modelData.secure ? "Wrong password?" : "Couldn't connect")
-                                 : modelData.active ? (hovered ? "Disconnect" : "Connected")
-                                 : modelData.saved ? "Saved" : ""
-                            warn: win.svc.wifiError === modelData.ssid
-                            onTapped: {
-                                if (modelData.active) win.svc.wifiDisconnect();
-                                else if (modelData.secure && (!modelData.saved || win.svc.wifiError === modelData.ssid)) { win.joinSsid = modelData.ssid; pw.text = ""; pw.forceActiveFocus(); }
-                                else win.svc.wifiConnect(modelData);
+                            // ---- Bluetooth page ----
+                            Layer {
+                                shown: win.sub === "bt"
+                                PageHeader {
+                                    title: "Bluetooth"
+                                    sub: { const c = win.svc.btList.filter(d => d.connected).map(d => d.name); return !win.svc.btOn ? "Off" : c.length ? "Connected to " + c.join(", ") : "Looking for devices…"; }
+                                    on: win.svc.btOn
+                                    settings: "kcm_bluetooth"
+                                    onSwitched: win.svc.setBt(!win.svc.btOn)
+                                }
+                                Text {
+                                    visible: !win.svc.btOn || win.svc.btList.length === 0
+                                    x: 24; y: 120
+                                    text: win.svc.btOn ? "No devices yet. Put yours in pairing mode." : "Bluetooth is off"
+                                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                                }
+                                ListView {
+                                    id: btListView
+                                    visible: win.svc.btOn
+                                    x: 24; y: 106; width: 672; height: 178
+                                    clip: true; spacing: 6
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    model: win.svc.btList
+                                    delegate: QuickRow {
+                                        required property var modelData
+                                        width: btListView.width
+                                        icon: "bt"
+                                        title: modelData.name
+                                        active: modelData.connected
+                                        label: win.svc.btBusy === modelData.mac ? (modelData.connected ? "Disconnecting…" : modelData.paired ? "Connecting…" : "Pairing…")
+                                             : modelData.connected ? (hovered ? "Disconnect" : "Connected")
+                                             : modelData.paired ? (hovered ? "Connect" : "Paired") : "Pair"
+                                        onTapped: win.svc.btToggle(modelData)
+                                    }
+                                }
                             }
-                        }
-                    }
-                    // password for a new secured network
-                    Rectangle {
-                        visible: win.joinSsid !== ""
-                        x: 24; y: 236; width: 672; height: 44; radius: 14
-                        color: Theme.tile; border.color: pw.activeFocus ? Theme.alpha(Theme.accent, 0.5) : Theme.line
-                        Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "lock"; size: 14; color: Theme.accent }
-                        TextInput {
-                            id: pw
-                            x: 38; anchors.verticalCenter: parent.verticalCenter; width: 420
-                            echoMode: showPw.on ? TextInput.Normal : TextInput.Password
-                            passwordCharacter: "■"
-                            color: Theme.ink; selectionColor: Theme.alpha(Theme.accent, 0.4)
-                            font { family: Theme.font; pixelSize: 13 }
-                            onActiveFocusChanged: win.typing = activeFocus
-                            onAccepted: join()
-                            Keys.onEscapePressed: win.joinSsid = ""
-                            function join() {
-                                const n = win.svc.wifiNetworks.filter(x => x.ssid === win.joinSsid)[0];
-                                if (n && text.length) win.svc.wifiConnect(n, text);
-                                text = ""; win.joinSsid = ""; focus = false;
-                            }
-                            Text {
-                                visible: !pw.text.length
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Password for " + win.joinSsid
-                                color: Theme.ink2; font: pw.font
-                            }
-                        }
-                        Row {
-                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            spacing: 6
-                            SmallButton { id: showPw; property bool on: false; label: on ? "Hide" : "Show"; onClicked: on = !on }
-                            SmallButton { label: "Cancel"; onClicked: { pw.text = ""; win.joinSsid = ""; } }
-                            SmallButton { label: "Join"; primary: true; onClicked: pw.join() }
-                        }
-                    }
-                }
-
-                // ---- Bluetooth page ----
-                Layer {
-                    shown: win.sub === "bt"
-                    PageHeader {
-                        title: "Bluetooth"
-                        sub: { const c = win.svc.btList.filter(d => d.connected).map(d => d.name); return !win.svc.btOn ? "Off" : c.length ? "Connected to " + c.join(", ") : "Looking for devices…"; }
-                        on: win.svc.btOn
-                        settings: "kcm_bluetooth"
-                        onSwitched: win.svc.setBt(!win.svc.btOn)
-                    }
-                    Text {
-                        visible: !win.svc.btOn || win.svc.btList.length === 0
-                        x: 24; y: 120
-                        text: win.svc.btOn ? "No devices yet. Put yours in pairing mode." : "Bluetooth is off"
-                        color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
-                    }
-                    ListView {
-                        id: btListView
-                        visible: win.svc.btOn
-                        x: 24; y: 106; width: 672; height: 178
-                        clip: true; spacing: 6
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: win.svc.btList
-                        delegate: QuickRow {
-                            required property var modelData
-                            width: btListView.width
-                            icon: "bt"
-                            title: modelData.name
-                            active: modelData.connected
-                            label: win.svc.btBusy === modelData.mac ? (modelData.connected ? "Disconnecting…" : modelData.paired ? "Connecting…" : "Pairing…")
-                                 : modelData.connected ? (hovered ? "Disconnect" : "Connected")
-                                 : modelData.paired ? (hovered ? "Connect" : "Paired") : "Pair"
-                            onTapped: win.svc.btToggle(modelData)
                         }
                     }
                 }
@@ -957,31 +984,40 @@ PanelWindow {
             // ---- alerts: every notification, newest first ----
             Layer {
                 shown: win.tab === "alerts"
-                Column {
-                    visible: win.svc.notifications.length === 0
-                    anchors { horizontalCenter: parent.horizontalCenter }
-                    y: 128; spacing: 8
-                    Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "bell"; size: 26; color: Theme.ink2 }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: win.svc.focus ? "No notifications · Focus is on" : "No notifications"
-                        color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
-                    }
-                }
-                ListView {
-                    id: noteList
-                    x: 24; y: 64; width: 672; height: 218
-                    clip: true; spacing: 8
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: win.svc.notifications
-                    delegate: NoteCard { width: noteList.width - 8 }
-                    // a thin scrollbar once the list is longer than the space
-                    Rectangle {
-                        visible: noteList.contentHeight > noteList.height
-                        x: noteList.width - 3; width: 3; radius: 2
-                        y: noteList.visibleArea.yPosition * noteList.height
-                        height: noteList.visibleArea.heightRatio * noteList.height
-                        color: Theme.alpha(Theme.accent, 0.6)
+                // built only while this tab is on screen (and while it fades), to keep the shell light
+                Loader {
+                    anchors.fill: parent
+                    active: parent.visible
+                    sourceComponent: Component {
+                        Item {
+                            Column {
+                                visible: win.svc.notifications.length === 0
+                                anchors { horizontalCenter: parent.horizontalCenter }
+                                y: 128; spacing: 8
+                                Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "bell"; size: 26; color: Theme.ink2 }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: win.svc.focus ? "No notifications · Focus is on" : "No notifications"
+                                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                                }
+                            }
+                            ListView {
+                                id: noteList
+                                x: 24; y: 64; width: 672; height: 218
+                                clip: true; spacing: 8
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: win.svc.notifications
+                                delegate: NoteCard { width: noteList.width - 8 }
+                                // a thin scrollbar once the list is longer than the space
+                                Rectangle {
+                                    visible: noteList.contentHeight > noteList.height
+                                    x: noteList.width - 3; width: 3; radius: 2
+                                    y: noteList.visibleArea.yPosition * noteList.height
+                                    height: noteList.visibleArea.heightRatio * noteList.height
+                                    color: Theme.alpha(Theme.accent, 0.6)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -989,116 +1025,125 @@ PanelWindow {
             // ---- walls: the live wallpaper catalog ----
             Layer {
                 shown: win.tab === "walls"
-                // where a pick goes, skip, shuffle, add
-                Row {
-                    x: 24; y: 64; spacing: 8
-                    Rectangle {
-                        width: segRow.implicitWidth + 8; height: 30; radius: 10
-                        color: Theme.tile; border.color: Theme.line
-                        Row {
-                            id: segRow
-                            anchors.centerIn: parent; spacing: 2
-                            Repeater {
-                                model: [{ k: "desktop", t: "Desktop" }, { k: "lock", t: "Lock" }, { k: "both", t: "Both" }]
+                // built only while this tab is on screen (and while it fades), to keep the shell light
+                Loader {
+                    anchors.fill: parent
+                    active: parent.visible
+                    sourceComponent: Component {
+                        Item {
+                            // where a pick goes, skip, shuffle, add
+                            Row {
+                                x: 24; y: 64; spacing: 8
                                 Rectangle {
+                                    width: segRow.implicitWidth + 8; height: 30; radius: 10
+                                    color: Theme.tile; border.color: Theme.line
+                                    Row {
+                                        id: segRow
+                                        anchors.centerIn: parent; spacing: 2
+                                        Repeater {
+                                            model: [{ k: "desktop", t: "Desktop" }, { k: "lock", t: "Lock" }, { k: "both", t: "Both" }]
+                                            Rectangle {
+                                                required property var modelData
+                                                readonly property bool on: win.wallTarget === modelData.k
+                                                width: segText.implicitWidth + 18; height: 24; radius: 8
+                                                color: on ? Theme.alpha(Theme.accent, 0.18) : segHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                                                Text { id: segText; anchors.centerIn: parent; text: modelData.t; color: parent.on ? Theme.accent : Theme.ink2; font { family: Theme.font; pixelSize: 11; weight: Font.DemiBold } }
+                                                MouseArea { id: segHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.wallTarget = modelData.k }
+                                            }
+                                        }
+                                    }
+                                }
+                                SmallButton { label: "Next ›"; onClicked: win.svc.nextWallpaper() }
+                                SmallButton {
+                                    label: win.svc.shuffleMinutes > 0 ? "Shuffle · " + win.svc.shuffleMinutes + " min" : "Shuffle off"
+                                    primary: win.svc.shuffleMinutes > 0
+                                    onClicked: win.svc.setShuffle(!(win.svc.shuffleMinutes > 0))
+                                }
+                            }
+                            SmallButton {
+                                x: 696 - width; y: 64
+                                label: win.svc.addingWall ? "Adding…" : "+ Add video"
+                                onClicked: win.svc.addWall()
+                            }
+                            Text {
+                                visible: win.svc.catalog.length === 0
+                                anchors.horizontalCenter: parent.horizontalCenter; y: 170
+                                text: "No live wallpapers yet · + Add video"
+                                color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                            }
+                            GridView {
+                                id: wallGrid
+                                x: 24; y: 104; width: 672; height: 182
+                                clip: true
+                                cellWidth: 168; cellHeight: 102
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: win.svc.catalog
+                                delegate: Item {
+                                    id: wt
                                     required property var modelData
-                                    readonly property bool on: win.wallTarget === modelData.k
-                                    width: segText.implicitWidth + 18; height: 24; radius: 8
-                                    color: on ? Theme.alpha(Theme.accent, 0.18) : segHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
-                                    Text { id: segText; anchors.centerIn: parent; text: modelData.t; color: parent.on ? Theme.accent : Theme.ink2; font { family: Theme.font; pixelSize: 11; weight: Font.DemiBold } }
-                                    MouseArea { id: segHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.wallTarget = modelData.k }
+                                    readonly property bool onDesktop: modelData.url === win.svc.desktopWall
+                                    readonly property bool onLock: modelData.url === win.svc.lockWall
+                                    width: 160; height: 94
+                                    HoverHandler { id: wtHover; cursorShape: Qt.PointingHandCursor }
+                                    Rectangle {
+                                        anchors.fill: parent; radius: 12; clip: true
+                                        color: Theme.tile
+                                        Image {
+                                            anchors.fill: parent
+                                            source: wt.modelData.still
+                                            sourceSize: Qt.size(320, 188)
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                        }
+                                        Rectangle {     // name over a soft shade
+                                            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                            height: 26
+                                            gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.75) } }
+                                            Text {
+                                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
+                                                elide: Text.ElideRight
+                                                text: wt.modelData.name
+                                                color: Theme.ink; font { family: Theme.font; pixelSize: 10; weight: Font.DemiBold }
+                                            }
+                                        }
+                                    }
+                                    Rectangle {     // outline: accent when on a screen, softer on hover
+                                        anchors.fill: parent; radius: 12; color: "transparent"
+                                        border.width: wt.onDesktop || wt.onLock ? 2 : 1
+                                        border.color: wt.onDesktop || wt.onLock ? Theme.accent : wtHover.hovered ? Theme.alpha(Theme.accent, 0.5) : Theme.line
+                                    }
+                                    Row {           // where it is showing now
+                                        x: 6; y: 6; spacing: 4
+                                        Repeater {
+                                            model: (wt.onDesktop ? ["DESKTOP"] : []).concat(wt.onLock ? ["LOCK"] : [])
+                                            Rectangle {
+                                                required property string modelData
+                                                width: badgeText.implicitWidth + 10; height: 16; radius: 5; color: Theme.accent
+                                                Text { id: badgeText; anchors.centerIn: parent; text: modelData; color: "#0a0a0a"; font { family: Theme.font; pixelSize: 8; weight: Font.Bold; letterSpacing: 1 } }
+                                            }
+                                        }
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: win.svc.setWall(wt.modelData.url, win.wallTarget)
+                                    }
+                                    Rectangle {     // to the Trash
+                                        visible: wtHover.hovered
+                                        x: parent.width - 28; y: 6; width: 22; height: 22; radius: 8
+                                        color: wtX.containsMouse ? Theme.danger : Qt.rgba(0, 0, 0, 0.6)
+                                        Icon { anchors.centerIn: parent; name: "x"; size: 11; color: Theme.ink }
+                                        MouseArea { id: wtX; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.svc.removeWall(wt.modelData.url) }
+                                    }
                                 }
-                            }
-                        }
-                    }
-                    SmallButton { label: "Next ›"; onClicked: win.svc.nextWallpaper() }
-                    SmallButton {
-                        label: win.svc.shuffleMinutes > 0 ? "Shuffle · " + win.svc.shuffleMinutes + " min" : "Shuffle off"
-                        primary: win.svc.shuffleMinutes > 0
-                        onClicked: win.svc.setShuffle(!(win.svc.shuffleMinutes > 0))
-                    }
-                }
-                SmallButton {
-                    x: 696 - width; y: 64
-                    label: win.svc.addingWall ? "Adding…" : "+ Add video"
-                    onClicked: win.svc.addWall()
-                }
-                Text {
-                    visible: win.svc.catalog.length === 0
-                    anchors.horizontalCenter: parent.horizontalCenter; y: 170
-                    text: "No live wallpapers yet · + Add video"
-                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
-                }
-                GridView {
-                    id: wallGrid
-                    x: 24; y: 104; width: 672; height: 182
-                    clip: true
-                    cellWidth: 168; cellHeight: 102
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: win.svc.catalog
-                    delegate: Item {
-                        id: wt
-                        required property var modelData
-                        readonly property bool onDesktop: modelData.url === win.svc.desktopWall
-                        readonly property bool onLock: modelData.url === win.svc.lockWall
-                        width: 160; height: 94
-                        HoverHandler { id: wtHover; cursorShape: Qt.PointingHandCursor }
-                        Rectangle {
-                            anchors.fill: parent; radius: 12; clip: true
-                            color: Theme.tile
-                            Image {
-                                anchors.fill: parent
-                                source: wt.modelData.still
-                                sourceSize: Qt.size(320, 188)
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                            }
-                            Rectangle {     // name over a soft shade
-                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                height: 26
-                                gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.75) } }
-                                Text {
-                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 6 }
-                                    elide: Text.ElideRight
-                                    text: wt.modelData.name
-                                    color: Theme.ink; font { family: Theme.font; pixelSize: 10; weight: Font.DemiBold }
-                                }
-                            }
-                        }
-                        Rectangle {     // outline: accent when on a screen, softer on hover
-                            anchors.fill: parent; radius: 12; color: "transparent"
-                            border.width: wt.onDesktop || wt.onLock ? 2 : 1
-                            border.color: wt.onDesktop || wt.onLock ? Theme.accent : wtHover.hovered ? Theme.alpha(Theme.accent, 0.5) : Theme.line
-                        }
-                        Row {           // where it is showing now
-                            x: 6; y: 6; spacing: 4
-                            Repeater {
-                                model: (wt.onDesktop ? ["DESKTOP"] : []).concat(wt.onLock ? ["LOCK"] : [])
                                 Rectangle {
-                                    required property string modelData
-                                    width: badgeText.implicitWidth + 10; height: 16; radius: 5; color: Theme.accent
-                                    Text { id: badgeText; anchors.centerIn: parent; text: modelData; color: "#0a0a0a"; font { family: Theme.font; pixelSize: 8; weight: Font.Bold; letterSpacing: 1 } }
+                                    visible: wallGrid.contentHeight > wallGrid.height
+                                    x: wallGrid.width - 3; width: 3; radius: 2
+                                    y: wallGrid.visibleArea.yPosition * wallGrid.height
+                                    height: wallGrid.visibleArea.heightRatio * wallGrid.height
+                                    color: Theme.alpha(Theme.accent, 0.6)
                                 }
                             }
                         }
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: win.svc.setWall(wt.modelData.url, win.wallTarget)
-                        }
-                        Rectangle {     // to the Trash
-                            visible: wtHover.hovered
-                            x: parent.width - 28; y: 6; width: 22; height: 22; radius: 8
-                            color: wtX.containsMouse ? Theme.danger : Qt.rgba(0, 0, 0, 0.6)
-                            Icon { anchors.centerIn: parent; name: "x"; size: 11; color: Theme.ink }
-                            MouseArea { id: wtX; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.svc.removeWall(wt.modelData.url) }
-                        }
-                    }
-                    Rectangle {
-                        visible: wallGrid.contentHeight > wallGrid.height
-                        x: wallGrid.width - 3; width: 3; radius: 2
-                        y: wallGrid.visibleArea.yPosition * wallGrid.height
-                        height: wallGrid.visibleArea.heightRatio * wallGrid.height
-                        color: Theme.alpha(Theme.accent, 0.6)
                     }
                 }
             }
@@ -1106,64 +1151,73 @@ PanelWindow {
             // ---- clipboard history: click to copy again ----
             Layer {
                 shown: win.tab === "clipboard"
-                Column {
-                    visible: win.svc.clips.length === 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 128; spacing: 8
-                    Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "clip"; size: 26; color: Theme.ink2 }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Nothing copied yet · Meta+V opens this"
-                        color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
-                    }
-                }
-                ListView {
-                    id: clipList
-                    x: 24; y: 64; width: 672; height: 218
-                    clip: true; spacing: 6
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: win.svc.clips
-                    delegate: Rectangle {
-                        id: cr
-                        required property var modelData
-                        required property int index
-                        width: clipList.width - 8; height: 50; radius: 14
-                        color: crRow.hovered ? Theme.alpha(Theme.accent, 0.08) : Theme.tile
-                        HoverHandler { id: crRow }      // the whole row, × included, so the × stays while you reach it
-                        border.color: cr.index === 0 ? Theme.alpha(Theme.accent, 0.4) : Theme.line
-                        Text {
-                            x: 14; anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 14 - 110
-                            text: cr.modelData.text.replace(/\s+/g, " ")
-                            elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap
-                            color: Theme.ink; font { family: Theme.font; pixelSize: 12 }
+                // built only while this tab is on screen (and while it fades), to keep the shell light
+                Loader {
+                    anchors.fill: parent
+                    active: parent.visible
+                    sourceComponent: Component {
+                        Item {
+                            Column {
+                                visible: win.svc.clips.length === 0
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 128; spacing: 8
+                                Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "clip"; size: 26; color: Theme.ink2 }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: "Nothing copied yet · Meta+V opens this"
+                                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                                }
+                            }
+                            ListView {
+                                id: clipList
+                                x: 24; y: 64; width: 672; height: 218
+                                clip: true; spacing: 6
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: win.svc.clips
+                                delegate: Rectangle {
+                                    id: cr
+                                    required property var modelData
+                                    required property int index
+                                    width: clipList.width - 8; height: 50; radius: 14
+                                    color: crRow.hovered ? Theme.alpha(Theme.accent, 0.08) : Theme.tile
+                                    HoverHandler { id: crRow }      // the whole row, × included, so the × stays while you reach it
+                                    border.color: cr.index === 0 ? Theme.alpha(Theme.accent, 0.4) : Theme.line
+                                    Text {
+                                        x: 14; anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - 14 - 110
+                                        text: cr.modelData.text.replace(/\s+/g, " ")
+                                        elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap
+                                        color: Theme.ink; font { family: Theme.font; pixelSize: 12 }
+                                    }
+                                    Text {
+                                        anchors { right: parent.right; rightMargin: crRow.hovered ? 44 : 14; verticalCenter: parent.verticalCenter }
+                                        text: cr.index === 0 ? "copied" : win.svc.ago(cr.modelData.time)
+                                        color: cr.index === 0 ? Theme.accent : Theme.ink2; font { family: Theme.font; pixelSize: 10; weight: Font.Medium }
+                                    }
+                                    MouseArea {
+                                        id: crHover
+                                        width: parent.width - 40; height: parent.height
+                                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: { win.svc.copyClip(cr.modelData.text); win.open = false; }
+                                    }
+                                    Rectangle {
+                                        visible: crRow.hovered
+                                        x: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
+                                        width: 26; height: 26; radius: 9
+                                        color: crX.containsMouse ? Theme.danger : Qt.rgba(1, 1, 1, 0.08)
+                                        Icon { anchors.centerIn: parent; name: "x"; size: 12; color: Theme.ink }
+                                        MouseArea { id: crX; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.svc.removeClip(cr.modelData.text) }
+                                    }
+                                }
+                                Rectangle {
+                                    visible: clipList.contentHeight > clipList.height
+                                    x: clipList.width - 3; width: 3; radius: 2
+                                    y: clipList.visibleArea.yPosition * clipList.height
+                                    height: clipList.visibleArea.heightRatio * clipList.height
+                                    color: Theme.alpha(Theme.accent, 0.6)
+                                }
+                            }
                         }
-                        Text {
-                            anchors { right: parent.right; rightMargin: crRow.hovered ? 44 : 14; verticalCenter: parent.verticalCenter }
-                            text: cr.index === 0 ? "copied" : win.svc.ago(cr.modelData.time)
-                            color: cr.index === 0 ? Theme.accent : Theme.ink2; font { family: Theme.font; pixelSize: 10; weight: Font.Medium }
-                        }
-                        MouseArea {
-                            id: crHover
-                            width: parent.width - 40; height: parent.height
-                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: { win.svc.copyClip(cr.modelData.text); win.open = false; }
-                        }
-                        Rectangle {
-                            visible: crRow.hovered
-                            x: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
-                            width: 26; height: 26; radius: 9
-                            color: crX.containsMouse ? Theme.danger : Qt.rgba(1, 1, 1, 0.08)
-                            Icon { anchors.centerIn: parent; name: "x"; size: 12; color: Theme.ink }
-                            MouseArea { id: crX; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.svc.removeClip(cr.modelData.text) }
-                        }
-                    }
-                    Rectangle {
-                        visible: clipList.contentHeight > clipList.height
-                        x: clipList.width - 3; width: 3; radius: 2
-                        y: clipList.visibleArea.yPosition * clipList.height
-                        height: clipList.visibleArea.heightRatio * clipList.height
-                        color: Theme.alpha(Theme.accent, 0.6)
                     }
                 }
             }
@@ -1171,23 +1225,32 @@ PanelWindow {
             // ---- shelf ----
             Layer {
                 shown: win.tab === "shelf"
-                Rectangle {
-                    visible: win.svc.shelf.length === 0
-                    x: 24; y: 64; width: 672; height: 212; radius: 20
-                    color: Theme.alpha(Theme.accent, 0.04); border.color: Theme.alpha(Theme.accent, 0.3)
-                    Column {
-                        anchors.centerIn: parent; spacing: 10
-                        Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "folder"; size: 28; color: Theme.accent }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Drop files here to keep them handy"; color: Theme.ink; font { family: Theme.font; pixelSize: 14; weight: Font.Medium } }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Drag them out again into any app"; color: Theme.ink2; font { family: Theme.font; pixelSize: 12 } }
-                    }
-                }
-                Flow {
-                    x: 24; y: 64; width: 672
-                    spacing: 14
-                    Repeater {
-                        model: win.svc.shelf
-                        ShelfTile {}
+                // built only while this tab is on screen (and while it fades), to keep the shell light
+                Loader {
+                    anchors.fill: parent
+                    active: parent.visible
+                    sourceComponent: Component {
+                        Item {
+                            Rectangle {
+                                visible: win.svc.shelf.length === 0
+                                x: 24; y: 64; width: 672; height: 212; radius: 20
+                                color: Theme.alpha(Theme.accent, 0.04); border.color: Theme.alpha(Theme.accent, 0.3)
+                                Column {
+                                    anchors.centerIn: parent; spacing: 10
+                                    Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "folder"; size: 28; color: Theme.accent }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Drop files here to keep them handy"; color: Theme.ink; font { family: Theme.font; pixelSize: 14; weight: Font.Medium } }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Drag them out again into any app"; color: Theme.ink2; font { family: Theme.font; pixelSize: 12 } }
+                                }
+                            }
+                            Flow {
+                                x: 24; y: 64; width: 672
+                                spacing: 14
+                                Repeater {
+                                    model: win.svc.shelf
+                                    ShelfTile {}
+                                }
+                            }
+                        }
                     }
                 }
             }
