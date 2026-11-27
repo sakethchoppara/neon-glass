@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Run fastfetch with the Neon Glass layout. The logo alternates between the images in
+# ~/.local/share/neon-glass/logos on every launch; with no images it uses the ASCII straw hat.
+# Images are pre-rendered with chafa into coloured block characters (cached), so the logo works
+# in any terminal without fastfetch having to query the terminal's pixel size.
+set -euo pipefail
+
+data="${XDG_DATA_HOME:-$HOME/.local/share}/neon-glass"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/neon-glass.jsonc"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/neon-glass/logos"
+size="${NEON_FETCH_LOGO_SIZE:-60x30}"   # upper bound; --exact-size keeps pixel art 1:1
+
+mapfile -t logos < <(find "$data/logos" -maxdepth 1 -type f \
+  \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.gif' \) 2>/dev/null | sort)
+
+if ((${#logos[@]})) && command -v chafa >/dev/null; then
+  state="$data/logo-index"
+  last=$(cat "$state" 2>/dev/null || echo -1)
+  [[ $last =~ ^-?[0-9]+$ ]] || last=-1
+  i=$(( (last + 1) % ${#logos[@]} ))
+  echo "$i" > "$state"
+  img="${logos[$i]}"
+  mkdir -p "$cache"
+  out="$cache/$(basename "$img").$size.ans"
+  if [[ ! -s $out || $img -nt $out ]]; then
+    chafa --format symbols --symbols block+space --colors full --exact-size on --animate off --size "$size" "$img" > "$out"
+  fi
+  exec fastfetch -c "$cfg" --logo "$out" --logo-type file-raw "$@"
+fi
+
+exec fastfetch -c "$cfg" --logo "$data/logos/straw-hat.txt" --logo-type file "$@"

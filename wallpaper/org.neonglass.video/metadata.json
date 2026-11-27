@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [ { "Name": "Neon Glass" } ],
+        "Description": "A looping, muted video wallpaper for the desktop and the lock screen",
+        "Id": "org.neonglass.video",
+        "License": "GPL-2.0-or-later",
+        "Name": "Neon Glass video"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

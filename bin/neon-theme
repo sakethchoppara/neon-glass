@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Colours from the wallpaper: matugen picks the wallpaper's most vivid colour; this writes
+# ~/.local/share/neon-glass/theme.json (read live by the shell) and sets Plasma's accent colour.
+#   neon-theme              use the current desktop wallpaper (does nothing if it has not changed)
+#   neon-theme <image>      use that image
+#   neon-theme --force      redo it even if the wallpaper is the same
+#   neon-theme --lock       the same for the lock screen, from its own wallpaper (kscreenlockerrc); writes the
+#                           lock screen's colors.js instead (installed by lockscreen/install-lockscreen.sh), with the
+#                           live catalog and each video's colours, and the shuffle interval (shuffle-minutes)
+set -euo pipefail
+
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/neon-glass"
+OUT="$DATA/theme.json"
+STAMP="$DATA/theme.source"
+force=0
+lock=0
+img=""
+for a in "$@"; do
+  case "$a" in
+    --force) force=1 ;;
+    --lock) lock=1 ;;
+    *) img=$a ;;
+  esac
+done
+if ((lock)); then
+  LOCKDIR="$HOME/.local/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen"
+  [[ -d $LOCKDIR ]] || { echo "neon-theme: the Neon Glass lock screen is not installed" >&2; exit 1; }
+  OUT="$LOCKDIR/colors.js"
+  STAMP="$DATA/theme-lock.source"
+  if [[ -z $img ]]; then
+    if [[ $(kreadconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin) == org.neonglass.video ]]; then
+      img=$(kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.neonglass.video --group General --key VideoUrl)
+    else
+      img=$(kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image)
+    fi
+  fi
+  img=${img#file://}
+fi
+if [[ -z $img ]]; then
+  rc="$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"
+  if grep -q '^wallpaperplugin=org.neonglass.video' "$rc" 2>/dev/null; then
+    img=$(grep -A3 '\[Wallpaper\]\[org.neonglass.video\]\[General\]' "$rc" | grep -m1 '^VideoUrl=' | cut -d= -f2-)
+  else
+    img=$(grep -A4 '\[Wallpaper\]\[org.kde.image\]\[General\]' "$rc" 2>/dev/null | grep -m1 '^Image=' | cut -d= -f2-)
+  fi
+  img=${img#file://}
+fi
+# a video wallpaper (org.neonglass.video) is read from the still frame saved next to it
+case "${img,,}" in *.mp4|*.webm|*.mkv|*.mov) img="${img%.*}.png" ;; esac
+[[ -f $img ]] || { echo "neon-theme: no wallpaper image found ($img)" >&2; exit 1; }
+mkdir -p "$DATA"
+if ((!force)) && [[ -f $STAMP && $(cat "$STAMP") == "$img" && -f $OUT ]]; then exit 0; fi
+
+# accent: the wallpaper's own most vivid colour: the most common hue among its bright, saturated pixels
+#         (matugen averages a small neon ring with its glow into a dull green), lightened only if it does not
+#         read on the dark glass (contrast >= 4.5); matugen's source colour is the fallback for grey pictures.
+# glass: matugen's darkest tone for the wallpaper at 62% (readable over bright wallpapers), so the blur behind
+#         it is tinted by the wallpaper.
+COLOURS_PY='
+import json, sys, colorsys
+from PIL import Image
+c = json.loads(sys.argv[1])["colors"]
+get = lambda k: c[k]["dark"]["color"]
+def rgb(h): return [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+def hexc(r): return "#" + "".join(f"{round(max(0, min(1, v)) * 255):02x}" for v in r)
+def lum(r):
+    f = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    a, b, d = map(f, r); return 0.2126 * a + 0.7152 * b + 0.0722 * d
+def contrast(a, b):
+    la, lb = sorted((lum(a), lum(b)), reverse=True); return (la + 0.05) / (lb + 0.05)
+def vivid(path):
+    im = Image.open(path).convert("RGB"); im.thumbnail((480, 480), Image.Resampling.NEAREST)   # sample, do not average: thin neon lines keep their colour
+    bins = {}
+    for r, g, b in im.getdata():
+        h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        if s < 0.45 or v < 0.45: continue
+        k = int(h * 36) % 36
+        bins.setdefault(k, []).append((s * v, (r, g, b)))
+    if not bins: return None
+    weight = lambda k: sum(w for w, _ in bins[k]) + 0.5 * sum(w for w, _ in bins.get((k - 1) % 36, []) + bins.get((k + 1) % 36, []))
+    best = max(bins, key=weight)
+    if weight(best) < 30: return None                   # too few vivid pixels to call it the wallpaper colour
+    ps = sorted(bins[best])
+    top = ps[2 * len(ps) // 3:] or ps            # the most vivid third of that hue: lively, still from the wallpaper
+    return [sum(p[1][i] for p in top) / len(top) / 255 for i in range(3)]
+bg = rgb("#0e0e0e")
+def readable(col):
+    h, l, s = colorsys.rgb_to_hls(*col)
+    while contrast(col, bg) < 4.5 and l < 0.95:
+        l += 0.02; col = list(colorsys.hls_to_rgb(h, l, s))
+    return col
+acc = readable(vivid(sys.argv[2]) or rgb(get("source_color")))
+surface = get("surface")
+print(hexc(acc), "#9e" + surface[1:], get("primary_container"))
+'
+CACHE="$DATA/colour-cache.json"      # image path + mtime -> "accent glass glow", so each picture is analysed once
+
+# prints "accent glass glow" for one picture
+colours_of() {
+  local img=$1 key hit
+  key="$img:$(stat -c %Y "$img")"
+  hit=$(python3 -I -c 'import json,sys
+try: print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))
+except Exception: print("")' "$CACHE" "$key")
+  if [[ -n $hit ]]; then echo "$hit"; return; fi
+  local json res
+  json=$(matugen image "$img" --dry-run --json hex --type scheme-fidelity --mode dark --prefer saturation 2>/dev/null)
+  res=$(python3 -I -c "$COLOURS_PY" "$json" "$img")
+  python3 -I -c 'import json,sys,os
+p, k, v = sys.argv[1:]
+try: d = json.load(open(p))
+except Exception: d = {}
+d[k] = v; t = p + ".tmp"; json.dump(d, open(t, "w")); os.replace(t, p)' "$CACHE" "$key" "$res"
+  echo "$res"
+}
+
+read -r accent glass glow < <(colours_of "$img")
+
+tmp=$(mktemp "$(dirname "$OUT")/.theme.XXXXXX")
+if ((lock)); then
+  # the whole live catalog with each video's colours, so the lock screen can shuffle by itself while locked
+  # (the greeter reads its wallpaper setting only once, when the screen locks)
+  minutes=$(cat "$DATA/shuffle-minutes" 2>/dev/null || echo 10)
+  {
+    printf '.pragma library\n// written by neon-theme --lock from %s\n' "$(basename "$img")"
+    printf 'var accent = "%s";\nvar glass = "%s";\nvar current = "%s";\nvar shuffleMinutes = %s;\nvar catalog = [\n' \
+      "$accent" "$glass" "file://${img%.*}.mp4" "${minutes//[^0-9.]/}"
+    for still in "$DATA"/wallpapers/live/*-loop.png; do
+      [[ -f ${still%.png}.mp4 ]] || continue
+      read -r a g _ < <(colours_of "$still")
+      printf '    { "url": "file://%s", "accent": "%s", "glass": "%s" },\n' "${still%.png}.mp4" "$a" "$g"
+    done
+    printf '];\n'
+    # videos already played this round (the desktop's shuffle bag), so the lock screen continues the round
+    printf 'var played = [\n'
+    while IFS= read -r v; do [[ -n $v ]] && printf '    "file://%s",\n' "$v"; done < <(cat "$DATA/shuffle-played" 2>/dev/null)
+    printf '];\n'
+  } > "$tmp"
+  mv "$tmp" "$OUT"
+  printf '%s' "$img" > "$STAMP"
+  echo "neon-theme: lock screen accent $accent, glass $glass (from $(basename "$img"))"
+  exit 0
+fi
+printf '{ "accent": "%s", "glass": "%s", "glowA": "%s", "wallpaper": %s }\n' \
+  "$accent" "$glass" "$glow" "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$img")" > "$tmp"
+mv "$tmp" "$OUT"
+printf '%s' "$img" > "$STAMP"
+
+# Plasma's own accent (selections, focus rings, Konsole's highlight)
+command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme --accent-color "$accent" >/dev/null 2>&1 || true
+echo "neon-theme: accent $accent, glass $glass (from $(basename "$img"))"

@@ -1,0 +1,5 @@
+# Your own fastfetch logo images stay local: they are usually someone else's artwork.
+# The ASCII straw hat (logos/straw-hat.txt) is original and is shared.
+logos/*
+!logos/straw-hat.txt
+!logos/README.md

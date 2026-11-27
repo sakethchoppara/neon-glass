@@ -1,0 +1,33 @@
+// Neon Glass fastfetch layout: straw-coloured labels next to the logo, like the mockup.
+// The logo itself is chosen by bin/neon-fetch (it alternates between the images in logos/).
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "padding": { "top": 1, "left": 1, "right": 3 },
+    "color": { "1": "yellow", "2": "red" }
+  },
+  "display": {
+    "separator": ": ",
+    "color": { "keys": "yellow", "title": "yellow" }
+  },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    "host",
+    "kernel",
+    "uptime",
+    "packages",
+    "shell",
+    "display",
+    "de",
+    "wm",
+    "theme",
+    "terminal",
+    "cpu",
+    "gpu",
+    "memory",
+    "break",
+    "colors"
+  ]
+}
