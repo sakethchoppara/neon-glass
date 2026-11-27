@@ -5,12 +5,9 @@
 #   neon-wallpaper <video> --rotate ccw|cw               also turn a sideways phone video upright
 #   neon-wallpaper <video> --catalog                     add it to the live catalog (wallpapers/live) without setting it
 #   neon-wallpaper <video> --name <name>                 catalog name (default: from the file name)
-#   neon-wallpaper --wallpaper-engine                    add every wallpaper subscribed in Wallpaper Engine (Steam
-#                                                        Workshop) that is not in the catalog yet. Videos are added
-#                                                        as they are. Scenes are recorded (neon-scene) into a video
-#                                                        loop for the lock screen and battery saving, and a
-#                                                        "<name>-loop.scene" file next to it, holding the Workshop
-#                                                        folder, tells the shell to run the scene live on the desktop
+#   neon-wallpaper --wallpaper-engine                    add every video wallpaper subscribed in Wallpaper Engine
+#                                                        (Steam Workshop) that is not in the catalog yet (scenes and
+#                                                        web wallpapers need the engine itself and are skipped)
 #   neon-wallpaper --random                              set a random catalog video not yet played this round
 #                                                        (a shuffle bag: each video once before any repeats)
 # (the shell runs --random every shuffle-minutes minutes, 15 here, while the catalog has two or more videos)
@@ -29,27 +26,21 @@ while (($#)); do
     --rotate) rot=$2; shift ;;
     --name) name=$2; shift ;;
     --wallpaper-engine)
-      # Workshop items of type video or scene (project.json), named by their title
+      # Workshop items of type video (project.json names the file next to it), named by their title
       ws=$(dirname "$(readlink -f ~/.steam/steam/steamapps/libraryfolders.vdf)")
       for lib in $(grep -h '"path"' "$ws/libraryfolders.vdf" | cut -d'"' -f4); do
         for pj in "$lib"/steamapps/workshop/content/431960/*/project.json; do
           [[ -f $pj ]] || continue
           python3 -I -c 'import json,sys,re,os
 p=json.load(open(sys.argv[1]))
-t=str(p.get("type","")).lower(); d=os.path.dirname(sys.argv[1])
-if t not in ("video","scene"): sys.exit()
+d=os.path.dirname(sys.argv[1])
+if str(p.get("type","")).lower()!="video": sys.exit()
 n=re.sub(r"[^a-z0-9]+","-",(p.get("title") or "").lower()).strip("-") or os.path.basename(d)
-print((os.path.join(d,p["file"]) if t=="video" else d)+"\t"+n+"\t"+t)' "$pj"
+print(os.path.join(d,p["file"])+"\t"+n)' "$pj"
         done
-      done | while IFS=$'\t' read -r f n t; do
-        if [[ -f $LIVE/$n-loop.mp4 ]]; then echo "already in the catalog: $n"; continue; fi
-        if [[ $t == video ]]; then "$0" "$f" --catalog --name "$n" </dev/null || echo "failed: $n"; continue; fi
-        rec=$(mktemp --suffix=.mp4)
-        echo "recording scene: $n"
-        if neon-scene record "$f" "$rec" 20 </dev/null >/dev/null 2>&1 && NEON_EXACT_FRAMES=1 "$0" "$rec" --catalog --name "$n" </dev/null; then
-          printf '%s\n' "$f" > "$LIVE/$n-loop.scene"
-        else echo "failed: $n"; fi
-        rm -f "$rec"
+      done | while IFS=$'\t' read -r f n; do
+        # </dev/null: ffmpeg would otherwise read this loop's input
+        if [[ -f $LIVE/$n-loop.mp4 ]]; then echo "already in the catalog: $n"; else "$0" "$f" --catalog --name "$n" </dev/null || echo "failed: $n"; fi
       done
       neon-theme --lock --force >/dev/null 2>&1 || true
       exit 0 ;;
@@ -88,8 +79,7 @@ data = sys.stdin.buffer.read(); n = 160 * 90; fr = [data[i:i + n] for i in range
 d = [sum(abs(a - b) for a, b in zip(fr[i], fr[i - 1])) / n for i in range(1, len(fr))]
 med = sorted(d)[len(d) // 2] if d else 0
 print(round(100 * sum(1 for x in d if x < 0.15 * max(1e-9, med)) / max(1, len(d))))')
-    # (skipped for recorded scenes: their frames are exact, and slow scenes would look like repeats)
-    if (( rep > 10 )) && [[ -z ${NEON_EXACT_FRAMES:-} ]]; then
+    if (( rep > 10 )); then
       tmpd=$(mktemp -d); trap 'rm -rf "$tmpd"' EXIT
       long=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
       # full size, video only (audio packets would be counted as frames)
