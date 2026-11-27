@@ -21,7 +21,7 @@ Updated as work happens. Read this first when picking the project up again.
 ### Built and applied on this machine
 - **Colours from the wallpaper (2026-11-26):** `bin/neon-theme` runs matugen 4.2.0 (a release binary in `~/.local/bin`) on the desktop wallpaper. It uses the wallpaper's own most vivid colour as the accent (lightened only if contrast on dark is below 4.5), and the wallpaper's darkest tone at 62% as the glass tint. It writes `~/.local/share/neon-glass/theme.json`, which `Theme.qml` follows live, and sets Plasma's accent with `plasma-apply-colorscheme --accent-color`. The shell reruns it whenever Plasma rewrites its applet config (a wallpaper change); a stamp file skips the work when the wallpaper is the same. Current: Spider-Man wallpaper, accent #eb462d. Not yet themed from it: Konsole colours, fastfetch, and the lock screen (which has its own wallpaper).
 - **Real glass blur (2026-11-26):** `plugin/` is a tiny QML module, `NeonGlass.Blur`. `Blur.set(window, [{x,y,w,h,r}])` asks KWin's own blur effect, through KDE's blur protocol, to blur exactly those rounded shapes. The island and the dock (plus its window list) send their shape whenever it changes, and the glass is now 50% opaque. It is installed to `~/.local/lib/qml`, and the shell starts with `QML_IMPORT_PATH` pointing there (autostart and `install.sh`). Better Blur (`kwin-effects-forceblur` v1.3.6) was built in `~/.local/src` but is **not installed**: it blurs whole surface rectangles, which can't follow the island's changing shape.
-- **Repo:** `~/workspace/neon-glass`, git branch `main`, nothing committed yet.
+- **Repo:** `~/workspace/neon-glass`, branch `main`, public at https://github.com/sakethchoppara/neon-glass (first push 2026-11-27). Personal details (accounts, calendar links, downloaded clips) stay out of git; keep it that way before each push.
 - **`install.sh`:** backs up everything it changes first. The first backup, `~/.local/share/neon-glass/backups/20261125-014157.tar.gz`, is the setup from before Neon Glass.
 - **`restore.sh`:** goes back to that first backup. `--latest` undoes only the last install run.
 - **System settings:**
@@ -117,7 +117,6 @@ Updated as work happens. Read this first when picking the project up again.
 2. Theme strip in the island: wallpapers, upload, and Home / Lock wallpapers. Also run the colours through Konsole and fastfetch.
 3. Lock screen extras: Pixel Sakura as the SDDM login screen (optional); a live or video lock wallpaper.
 4. Designs not started yet: the Alt+Tab switcher, the power menu, window decorations.
-5. GitHub: commit and create the repo once you decide public or private.
 
 ## Notes and gotchas
 
