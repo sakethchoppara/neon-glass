@@ -148,4 +148,6 @@ printf '%s' "$img" > "$STAMP"
 
 # Plasma's own accent (selections, focus rings, Konsole's highlight)
 command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme --accent-color "$accent" >/dev/null 2>&1 || true
+# Konsole and fastfetch follow too
+command -v neon-terminal-colors >/dev/null && neon-terminal-colors "$accent" "$glass" >/dev/null 2>&1 || true
 echo "neon-theme: accent $accent, glass $glass (from $(basename "$img"))"

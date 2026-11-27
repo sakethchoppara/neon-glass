@@ -62,6 +62,7 @@ Updated as work happens. Read this first when picking the project up again.
       - **Accent picker:** it now takes the most common hue among the wallpaper's vivid pixels (matugen averaged the thin neon ring into a dull green).
       - **Neon-ring wallpaper:** it was rendering its ring yellow (the additive layers clipped the red channel). `tools/make-wallpaper.py` now uses "lighter" for the halo and line, so the ring is exactly #c8ff2e.
       - **Testing:** `kscreenlocker_greet --testing` runs it without locking. `tools/vmouse.py` can now type too (`type`, `key enter|esc|backspace`).
+    - **Terminal colours (2026-11-27):** `bin/neon-terminal-colors` (run by neon-theme on every wallpaper change) writes Konsole's NeonGlass.colorscheme from the repo's palette, with each hue nudged toward the accent (half the way, at most 18°, greys untouched, so red stays red) and the background set to the wallpaper's dark tone. It also sets the profile's cursor and fastfetch's labels, title and logo colour 1 to the accent (`38;2;r;g;b`). New Konsole tabs and windows pick it up. matugen's base16 palette was unusable here (its "red" was near black).
     - **Walls tab (2026-11-27):** the live catalog in the island as a scrolling 4-wide grid of stills with names.
       - **Using it:** pick Desktop, Lock or Both, then click a thumbnail to set it (`neon-wallpaper <loop> --desktop|--lock|--both`). The ones on screen carry an accent outline and DESKTOP / LOCK badges, read live from appletsrc and kscreenlockerrc.
       - **Controls:** **Next ›** skips; the **Shuffle** button turns shuffling on (at the last interval) or off (writes 0 to `shuffle-minutes`, which the lock screen respects too); **+ Add video** opens kdialog, then converts the file into the catalog; × moves a video and its still to the Trash (`gio trash`).
@@ -119,9 +120,8 @@ Updated as work happens. Read this first when picking the project up again.
 
 
 1. NVIDIA driver (later, your call): the 550 DKMS module was only built for kernel 6.12.74; you run 6.12.111 without its headers, so no NVIDIA driver loads (no GPU apps; the G14's HDMI port is wired to the NVIDIA GPU). Fix: `sudo apt install linux-headers-$(uname -r)`, then reboot. Runtime power management (`auto`) then lets it sleep and wake on demand.
-2. Konsole and fastfetch colours following the wallpaper.
-3. Lock screen extras: Pixel Sakura as the SDDM login screen (optional); a live or video lock wallpaper.
-4. Designs not started yet: the Alt+Tab switcher, the power menu, window decorations.
+2. Lock screen extras: Pixel Sakura as the SDDM login screen (optional); a live or video lock wallpaper.
+3. Designs not started yet: the Alt+Tab switcher, the power menu, window decorations.
 
 ## Notes and gotchas
 

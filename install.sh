@@ -121,6 +121,7 @@ find "$REPO/logos" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -i
 install -m 755 "$REPO/bin/neon-fetch" "$BIN/neon-fetch"
 install -m 755 "$REPO/bin/neon-theme" "$BIN/neon-theme"
 install -m 755 "$REPO/bin/neon-wallpaper" "$BIN/neon-wallpaper"
+install -m 755 "$REPO/bin/neon-terminal-colors" "$BIN/neon-terminal-colors"
 if ! grep -q '>>> neon-glass >>>' "$HOME/.bashrc" 2>/dev/null; then
   cat >> "$HOME/.bashrc" <<'EOF'
 # >>> neon-glass >>>
