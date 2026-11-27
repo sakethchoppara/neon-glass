@@ -79,7 +79,8 @@ data = sys.stdin.buffer.read(); n = 160 * 90; fr = [data[i:i + n] for i in range
 d = [sum(abs(a - b) for a, b in zip(fr[i], fr[i - 1])) / n for i in range(1, len(fr))]
 med = sorted(d)[len(d) // 2] if d else 0
 print(round(100 * sum(1 for x in d if x < 0.15 * max(1e-9, med)) / max(1, len(d))))')
-    if (( rep > 10 )); then
+    # (NEON_EXACT_FRAMES=1: recorded scenes, whose frames are exact; slow ones would look like repeats)
+    if (( rep > 10 )) && [[ -z ${NEON_EXACT_FRAMES:-} ]]; then
       tmpd=$(mktemp -d); trap 'rm -rf "$tmpd"' EXIT
       long=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
       # full size, video only (audio packets would be counted as frames)
