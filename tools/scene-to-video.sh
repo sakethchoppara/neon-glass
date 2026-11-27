@@ -8,7 +8,8 @@
 # ~/.local/lib/neon-glass/wallpaperengine (1.5 GB; the 3.6 GB source and build are deleted afterwards). ~15 min.
 # Needs: cmake g++ git and the -dev packages of glfw3 glew sdl2 ffmpeg mpv lz4 zlib pulseaudio fftw3 freetype glut
 # wayland egl glm. Each scene is unpacked to a temporary folder with its mouse-driven effects switched off (a
-# video has no mouse, so they can only add a frozen distortion: depth parallax smeared Luffy's hand), recorded for
+# video has no mouse, so they can only add a frozen distortion: depth parallax smeared Luffy's hand) and its live
+# clocks and dates hidden (script-driven text would show the recording's time forever), recorded for
 # 20 s at 30 fps on the Radeon (Mesa only), then neon-wallpaper --catalog (fit, crop, seamless loop), named after
 # its title.
 set -euo pipefail
@@ -71,11 +72,14 @@ for want in "$@"; do
     assets="${dir%/workshop/content/431960/*}/common/wallpaper_engine/assets"
     rec=$(mktemp --suffix=.mp4); log=$(mktemp); work=$(mktemp -d)
     echo "recording: $title"
-    # unpack scene.pkg (PKGV: name, offset and length per file) and hide the mouse-driven effects
+    # unpack the scene's package (scene.pkg, or <file>.pkg for project.json's "file", e.g. gifscene.pkg; PKGV: name,
+    # offset and length per file) and hide the mouse-driven effects; a scene that fails is skipped, not the batch
     cp "$dir/project.json" "$work/"
-    python3 -I - "$dir/scene.pkg" "$work" <<'PY'
+    if ! python3 -I - "$dir" "$work" <<'PY'
 import json, os, struct, sys
-data = open(sys.argv[1], "rb").read(); out = sys.argv[2]; p = 0
+src, out = sys.argv[1], sys.argv[2]
+main = json.load(open(os.path.join(src, "project.json"))).get("file") or "scene.json"
+data = open(os.path.join(src, os.path.splitext(main)[0] + ".pkg"), "rb").read(); p = 0
 def text():
     global p
     n = struct.unpack_from("<I", data, p)[0]; p += 4; v = data[p:p + n]; p += n; return v.decode("utf-8")
@@ -86,12 +90,16 @@ for _ in range(count):
 for name, off, ln in files:
     f = os.path.join(out, name); os.makedirs(os.path.dirname(f), exist_ok=True)
     open(f, "wb").write(data[p + off:p + off + ln])
-scene = os.path.join(out, "scene.json"); d = json.load(open(scene))
+scene = os.path.join(out, main); d = json.load(open(scene))
 for o in d.get("objects", []):
     for e in o.get("effects", []) or []:
         if "depthparallax" in str(e.get("file", "")): e["visible"] = False; print("  without depth parallax (mouse-driven)")
+    # text driven by a script is a live clock or date: frozen in a video it shows the wrong time
+    if isinstance(o.get("text"), dict) and "script" in o["text"]:
+        o["visible"] = False; print("  without live text:", o.get("name"))
 json.dump(d, open(scene, "w"))
 PY
+    then echo "cannot unpack: $title" >&2; rm -rf "$rec" "$log" "$work"; continue; fi
     if ! ( cd "$WE" && LD_LIBRARY_PATH="$WE" __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json __GLX_VENDOR_LIBRARY_NAME=mesa \
       ./linux-wallpaperengine --assets-dir "$assets" --silent --fps 30 --window 0x0x2x2 \
         --record "$rec" --record-seconds 20 "$work" ) </dev/null >"$log" 2>&1 || [[ ! -s $rec ]]; then
