@@ -189,9 +189,8 @@ Scope {
     function setBt(on) { svc.btOn = on; Quickshell.execDetached(["bluetoothctl", "power", on ? "on" : "off"]); }
 
     // ---------- auto-hide while a window fills the screen ----------
-    // kwin/covered.js prints "neon-glass covered=0|1" to the journal when the active window
-    // becomes (or stops being) maximised or fullscreen. The journal is followed first, then the
-    // script is (re)loaded so its first report is not missed.
+    // kwin/covered.js sends "neon-glass covered=0|1" over D-Bus (Bridge, below) when the active window
+    // becomes (or stops being) fullscreen.
     property bool covered: false        // the active window is fullscreen
     property string fullApp: ""         // its window class, e.g. "firefox-esr"
     property bool overlap: false        // some window sits where the island rests
