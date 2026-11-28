@@ -133,6 +133,7 @@ reportDesktops();
 registerShortcut("NeonGlassClipboard", "Neon Glass: clipboard history", "Meta+V", () => send("neon-glass key=clipboard"));
 registerShortcut("NeonGlassLauncher", "Neon Glass: launcher", "Alt+Space", () => send("neon-glass key=launcher"));
 registerShortcut("NeonGlassLauncherF2", "Neon Glass: launcher (Alt+F2)", "Alt+F2", () => send("neon-glass key=launcher"));
+registerShortcut("NeonGlassPower", "Neon Glass: power menu", "Ctrl+Alt+Del", () => send("neon-glass key=power"));
 registerShortcut("NeonGlassClipboardAlt", "Neon Glass: clipboard history (Alt+V)", "Alt+V", () => send("neon-glass key=clipboard"));
 
 workspace.windowList().forEach(watch);

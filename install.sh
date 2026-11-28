@@ -155,6 +155,9 @@ if ((PANELS)) && [[ -n $QS ]]; then
   qdbus6 org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.unregister org.kde.krunner.desktop _launch >/dev/null 2>&1 || true
   qdbus6 org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.unregister plasmashell show-on-mouse-pos >/dev/null 2>&1 || true
   kwriteconfig6 --file kglobalshortcutsrc --group services --group org.kde.krunner.desktop --key _launch none
+  # Ctrl+Alt+Del opens the Neon Glass power menu (shell/PowerMenu.qml) instead of Plasma's logout screen
+  gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel --method org.kde.KGlobalAccel.setForeignShortcutKeys \
+    "['ksmserver','Log Out','Session Management','Show Logout Screen']" "@a(ai) []" >/dev/null 2>&1 || true
   # stop every running copy (qs kill stops one per call), then start one
   for _ in 1 2 3 4 5 6 7 8; do "$QS" kill -c neon-glass >/dev/null 2>&1 || break; done
   QML_IMPORT_PATH="$QMLDIR" "$QS" -c neon-glass -d >/dev/null 2>&1 || warn "The shell did not start; see: $QS log -c neon-glass"

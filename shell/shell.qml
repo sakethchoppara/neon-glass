@@ -10,6 +10,7 @@ ShellRoot {
     Services { id: services }
     Binding { target: Theme; property: "lowPower"; value: services.powerSaver }
     Launcher { svc: services }      // Alt+Space
+    PowerMenu { svc: services }     // Ctrl+Alt+Del
 
     Variants {
         model: Quickshell.screens

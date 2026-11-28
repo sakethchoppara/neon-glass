@@ -51,9 +51,10 @@ PanelWindow {
     readonly property var commands: [
         { key: "cmd:lock", name: "Lock screen", sub: "Lock the session now", icon: "lock", words: "lock away", run: () => exec(["loginctl", "lock-session"]) },
         { key: "cmd:sleep", name: "Sleep", sub: "Suspend the laptop", icon: "moon", words: "suspend sleep", run: () => exec(["systemctl", "suspend"]) },
-        { key: "cmd:logout", name: "Log out", sub: "End this session", icon: "x", words: "logout sign out exit", run: () => exec(["qdbus6", "org.kde.Shutdown", "/Shutdown", "logout"]) },
-        { key: "cmd:restart", name: "Restart", sub: "Reboot the computer", icon: "repeat", words: "reboot restart", run: () => exec(["qdbus6", "org.kde.Shutdown", "/Shutdown", "logoutAndReboot"]) },
-        { key: "cmd:shutdown", name: "Shut down", sub: "Power off", icon: "x", words: "shutdown power off poweroff halt", run: () => exec(["qdbus6", "org.kde.Shutdown", "/Shutdown", "logoutAndShutdown"]) },
+        { key: "cmd:logout", name: "Log out", sub: "End this session", icon: "x", words: "logout sign out exit", run: () => Bridge.call("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logout") },
+        { key: "cmd:restart", name: "Restart", sub: "Reboot the computer", icon: "repeat", words: "reboot restart", run: () => Bridge.call("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logoutAndReboot") },
+        { key: "cmd:shutdown", name: "Shut down", sub: "Power off", icon: "x", words: "shutdown power off poweroff halt", run: () => Bridge.call("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logoutAndShutdown") },
+        { key: "cmd:powermenu", name: "Power menu", sub: "Lock, sleep, log out, restart, shut down (Ctrl+Alt+Del)", icon: "power", words: "power menu session leave", run: () => svc.shortcut("power") },
         { key: "cmd:wifi", name: "Wi-Fi " + (svc.wifiOn ? "off" : "on"), sub: "Turn Wi-Fi " + (svc.wifiOn ? "off" : "on"), icon: "wifi", words: "wifi wireless network internet", run: () => svc.setWifi(!svc.wifiOn) },
         { key: "cmd:bt", name: "Bluetooth " + (svc.btOn ? "off" : "on"), sub: "Turn Bluetooth " + (svc.btOn ? "off" : "on"), icon: "bt", words: "bluetooth headphones", run: () => svc.setBt(!svc.btOn) },
         { key: "cmd:focus", name: "Focus " + (svc.focus ? "off" : "on"), sub: "Silence notifications", icon: "moon", words: "focus do not disturb dnd quiet", run: () => svc.focus = !svc.focus },

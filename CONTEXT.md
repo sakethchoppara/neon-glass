@@ -132,7 +132,7 @@ Suggested order: b and c first (safe, no features lost), then a once the user de
 
 1. NVIDIA driver (later, your call): the 550 DKMS module was only built for kernel 6.12.74; you run 6.12.111 without its headers, so no NVIDIA driver loads (no GPU apps; the G14's HDMI port is wired to the NVIDIA GPU). Fix: `sudo apt install linux-headers-$(uname -r)`, then reboot. Runtime power management (`auto`) then lets it sleep and wake on demand.
 2. Lock screen extras: Pixel Sakura as the SDDM login screen (optional); a live or video lock wallpaper.
-3. Designs not started yet: the Alt+Tab switcher, the power menu, window decorations.
+3. Designs not started yet: the Alt+Tab switcher, window decorations. (Power menu done 2026-11-28: `shell/PowerMenu.qml`, Ctrl+Alt+Del or "Power menu" in the launcher; log out, restart and shut down need a second press.)
 
 ## Notes and gotchas
 
