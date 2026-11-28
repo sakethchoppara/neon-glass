@@ -126,7 +126,8 @@ Updated as work happens. Read this first when picking the project up again.
 - b. **Done 2026-11-27:** each island tab page is a Loader, built only while it is on screen (and while it fades out). All 7 tabs and the Wi-Fi page checked in screenshots. Measured saving is small and noisy (fresh start 221 vs 242 MB): most of the shell is Qt, the GPU driver and the blur, not the pages. The big remaining win is c (the journalctl bridge).
 - c. **Done 2026-11-28:** the KWin script calls the shell over D-Bus (`callDBus` → `Bridge` in `plugin/bridge.h`, service `org.neonglass.Shell`) instead of printing to the journal for `journalctl -f`. The 67–72 MB `journalctl` process is gone, no more journal writes (105 lines per 20 min before), and events arrive without a process in between. `Bridge.call()` replaces `qdbus6` for the frequent calls (window focus/close/minimise, desktop switch, wallpaper pause, loading the script). The rare ones stay on `qdbus6`: night light (it takes a uint) and the launcher's log out, restart and shut down. Shell after a fresh start: 234 MB anonymous memory, the same as before.
 - d. **Done 2026-11-28:** the island's surface hugs the pill once it has settled (840×394 only while it moves or is open); the dock's is a 3 px strip once it has slid away, and makes room for the window list only while that shows. KWin no longer blends large empty areas over a playing video wallpaper. Checked: rest, opening, open, hidden; dock reveal, window list, hide.
-- e. Re-encode 60 fps wallpapers at 30 fps (half the decoding).
+- e. **Done 2026-11-28:** the 13 catalog videos above 30 fps were re-encoded at 30 (half the decoding), and `neon-wallpaper` now caps new ones at 30.
+- a. The user said "not now" (2026-11-28): plasmashell keeps drawing the wallpaper.
 Suggested order: b and c first (safe, no features lost), then a once the user decides.
 
 
