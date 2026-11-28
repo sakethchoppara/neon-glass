@@ -78,6 +78,7 @@ for want in "$@"; do
     if ! python3 -I - "$dir" "$work" <<'PY'
 import json, os, struct, sys
 src, out = sys.argv[1], sys.argv[2]
+BROKEN = ("workshop/2812601803/tone_mapping",)  # ponytail: found by hand; add any effect that blanks a layer
 main = json.load(open(os.path.join(src, "project.json"))).get("file") or "scene.json"
 data = open(os.path.join(src, os.path.splitext(main)[0] + ".pkg"), "rb").read(); p = 0
 def text():
@@ -94,6 +95,11 @@ scene = os.path.join(out, main); d = json.load(open(scene))
 for o in d.get("objects", []):
     for e in o.get("effects", []) or []:
         if "depthparallax" in str(e.get("file", "")): e["visible"] = False; print("  without depth parallax (mouse-driven)")
+        # shaders linux-wallpaperengine cannot compile: the whole layer vanishes (Michael Scofield came out grey)
+        if any(b in str(e.get("file", "")) for b in BROKEN): e["visible"] = False; print("  without", e["file"], "(does not compile)")
+    # an audio visualiser has no sound to follow in a video: a flat line
+    if any("audio" in str(e.get("file", "")) for e in o.get("effects", []) or []):
+        o["visible"] = False; print("  without audio visualiser:", o.get("name"))
     # text driven by a script is a live clock or date: frozen in a video it shows the wrong time
     if isinstance(o.get("text"), dict) and "script" in o["text"]:
         o["visible"] = False; print("  without live text:", o.get("name"))
