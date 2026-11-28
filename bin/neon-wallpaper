@@ -92,9 +92,10 @@ print(round(100 * sum(1 for x in d if x < 0.15 * max(1e-9, med)) / max(1, len(d)
       src=$tmpd/even.mp4
     fi
     turn=""; [[ $rot == ccw ]] && turn="transpose=2,"; [[ $rot == cw ]] && turn="transpose=1,"
-    # the screen's own size, and the source's frame rate (up to 60)
+    # the screen's own size, and the source's frame rate (up to 30: a wallpaper does not need more, and 60 doubles
+    # the decoding)
     size=$(kscreen-doctor -j 2>/dev/null | python3 -I -c 'import json,sys; o=[o for o in json.load(sys.stdin)["outputs"] if o.get("enabled")][0]; m=[m for m in o["modes"] if m["id"]==o["currentModeId"]][0]; print("%d:%d" % (m["size"]["width"], m["size"]["height"]))' 2>/dev/null || echo 1920:1080)
-    fps=$(ffprobe -v error -select_streams v -show_entries stream=r_frame_rate -of csv=p=0 "$src" | python3 -c "import sys; n,d=sys.stdin.read().strip().split('/'); print(min(60, round(int(n)/int(d))))")
+    fps=$(ffprobe -v error -select_streams v -show_entries stream=r_frame_rate -of csv=p=0 "$src" | python3 -c "import sys; n,d=sys.stdin.read().strip().split('/'); print(min(30, round(int(n)/int(d))))")
     dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
     # black bars (letterboxed or pillarboxed videos) are cropped off before filling the screen
     bars=$(ffmpeg -hide_banner -i "$src" -t 4 -vf "${turn}cropdetect=limit=24:round=2:reset=0" -f null - 2>&1 | grep -o 'crop=[0-9:]*' | tail -1)

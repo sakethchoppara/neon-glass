@@ -25,7 +25,10 @@ PanelWindow {
     WlrLayershell.namespace: "neon-glass"
     WlrLayershell.layer: WlrLayer.Overlay
     implicitWidth: Math.max(dock.width, 400) + 40
-    implicitHeight: dock.height + gap + 8 + popRoom
+    // only as tall as what shows (everything sits on the bottom edge, so a resize moves nothing): the 3 px edge strip
+    // once the dock has slid away, the dock while it is up, and the window list's room only while that is open
+    readonly property bool tucked: svc.hideBottom && dock.y >= dockArea.height + 9 && !pop.visible
+    implicitHeight: tucked ? 3 : dock.height + gap + 8 + (popShown || pop.visible ? popRoom : 0)
     // Input: a 3px strip under the dock while hidden; the dock (and its open window list) while shown.
     // (one item that changes size: Region does not follow a switch to a different item)
     mask: Region { item: inputArea }

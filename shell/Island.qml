@@ -47,8 +47,13 @@ PanelWindow {
     WlrLayershell.namespace: "neon-glass-island"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None   // never steals typing; Esc works after a click inside
-    implicitWidth: 840                  // room for the spring's overshoot; only the island itself takes input
-    implicitHeight: 394
+    // Full size (room for the spring's overshoot) only while the island moves or is bigger than the pill; once the
+    // pill has settled the surface hugs it, so KWin does not blend 840x394 of nothing over a playing video wallpaper.
+    // Any change makes settled false first, so the surface is full size again before the spring starts.
+    readonly property bool settled: mode === "rest" && Math.abs(body.width - targetW) < 1
+        && Math.abs(body.height - targetH) < 1 && Math.abs(body.y - targetY) < 1
+    implicitWidth: settled ? Math.ceil(targetW) + 8 : 840
+    implicitHeight: settled ? Math.max(8, Math.ceil(targetY + targetH) + 8) : 394
     // input only where the island is: a 3px strip at the screen edge above it while hidden, else the island
     mask: Region { item: zone }
 
