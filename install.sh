@@ -112,8 +112,13 @@ kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 3
 mkdir -p "$HOME/.local/share/kwin/tabbox"
 ln -sfn "$REPO/switcher" "$HOME/.local/share/kwin/tabbox/neon-glass"
 kwriteconfig6 --file kwinrc --group TabBox --key LayoutName neon-glass
+# window decorations: the Neon Glass Aurorae theme (decoration/NeonGlass, made by decoration/make.py)
+mkdir -p "$HOME/.local/share/aurorae/themes"
+ln -sfn "$REPO/decoration/NeonGlass" "$HOME/.local/share/aurorae/themes/NeonGlass"
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme __aurorae__svg__NeonGlass
 qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-say "Turned on glass blur and the Neon Glass Alt+Tab switcher"
+say "Turned on glass blur, the Neon Glass Alt+Tab switcher and window decorations"
 
 # ---------- Konsole + fastfetch ----------
 mkdir -p "$HOME/.local/share/konsole" "$CONF/fastfetch" "$DATA/logos" "$BIN"
