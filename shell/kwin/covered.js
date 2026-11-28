@@ -1,7 +1,8 @@
 // KWin script for the Neon Glass shell: reports whether the active window is fullscreen, and which
 // app it is, and whether any window overlaps the island's spot at the top centre ("neon-glass overlap=0|1"). Maximised windows do not count: they fit between the pills and the dock.
-// KWin 6.3 does not share window state with other shells, so the shell reads these lines from the
-// user journal ("neon-glass covered=0|1 app=<window class>").
+// KWin 6.3 does not share window state with other shells, so this sends these lines to the shell over D-Bus
+// (plugin/bridge.h: "neon-glass covered=0|1 app=<window class>"); nothing is written to the journal.
+function send(line) { callDBus("org.neonglass.Shell", "/Shell", "org.neonglass.Shell", "event", line); }
 let last = null;
 const watched = new Set();
 
@@ -14,7 +15,7 @@ function report() {
     const line = covers(w) ? "neon-glass covered=1 app=" + (w.resourceClass || "") : "neon-glass covered=0 app=";
     if (line !== last) {
         last = line;
-        print(line);
+        send(line);
     }
 }
 
@@ -49,7 +50,7 @@ function reportOverlap() {
     const line = "neon-glass overlap=" + (by.length ? 1 : 0) + " by=" + by.join(",");
     if (line !== lastOverlap) {
         lastOverlap = line;
-        print(line);
+        send(line);
     }
 }
 const watchedOverlap = new Set();
@@ -81,7 +82,7 @@ function reportWindows() {
     const line = JSON.stringify(list);
     if (line !== lastWindows) {
         lastWindows = line;
-        print("neon-glass windows=" + line);
+        send("neon-glass windows=" + line);
     }
 }
 const watchedList = new Set();
@@ -109,7 +110,7 @@ function fills(w) {
 }
 function reportFilled() {
     const f = workspace.windowList().some(fills);
-    if (f !== lastFilled) { lastFilled = f; print("neon-glass filled=" + (f ? 1 : 0)); }
+    if (f !== lastFilled) { lastFilled = f; send("neon-glass filled=" + (f ? 1 : 0)); }
 }
 workspace.windowList().forEach(w => { w.frameGeometryChanged.connect(reportFilled); w.minimizedChanged.connect(reportFilled); w.fullScreenChanged.connect(reportFilled); });
 workspace.windowAdded.connect(w => { w.frameGeometryChanged.connect(reportFilled); w.minimizedChanged.connect(reportFilled); w.fullScreenChanged.connect(reportFilled); reportFilled(); });
@@ -122,17 +123,17 @@ let lastDesk = null;
 function reportDesktops() {
     const ds = workspace.desktops, cur = workspace.currentDesktop;
     const line = "neon-glass desktop=" + (ds.findIndex(d => d.id === cur.id) + 1) + " count=" + ds.length;
-    if (line !== lastDesk) { lastDesk = line; print(line); }
+    if (line !== lastDesk) { lastDesk = line; send(line); }
 }
 workspace.currentDesktopChanged.connect(reportDesktops);
 workspace.desktopsChanged.connect(reportDesktops);
 reportDesktops();
 
 // ---- shortcuts for the shell: KWin owns global shortcuts, so they are registered here and reported ----
-registerShortcut("NeonGlassClipboard", "Neon Glass: clipboard history", "Meta+V", () => print("neon-glass key=clipboard"));
-registerShortcut("NeonGlassLauncher", "Neon Glass: launcher", "Alt+Space", () => print("neon-glass key=launcher"));
-registerShortcut("NeonGlassLauncherF2", "Neon Glass: launcher (Alt+F2)", "Alt+F2", () => print("neon-glass key=launcher"));
-registerShortcut("NeonGlassClipboardAlt", "Neon Glass: clipboard history (Alt+V)", "Alt+V", () => print("neon-glass key=clipboard"));
+registerShortcut("NeonGlassClipboard", "Neon Glass: clipboard history", "Meta+V", () => send("neon-glass key=clipboard"));
+registerShortcut("NeonGlassLauncher", "Neon Glass: launcher", "Alt+Space", () => send("neon-glass key=launcher"));
+registerShortcut("NeonGlassLauncherF2", "Neon Glass: launcher (Alt+F2)", "Alt+F2", () => send("neon-glass key=launcher"));
+registerShortcut("NeonGlassClipboardAlt", "Neon Glass: clipboard history (Alt+V)", "Alt+V", () => send("neon-glass key=clipboard"));
 
 workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(watch);

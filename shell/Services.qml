@@ -6,6 +6,7 @@ import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import Quickshell.Services.Notifications
 import Qt.labs.folderlistmodel
+import NeonGlass.Blur
 
 // Live data shared by every part of the shell.
 Scope {
@@ -76,7 +77,7 @@ Scope {
     property int desktopCount: 1
     property int desktop: 1
     // (reported by kwin/covered.js on change: "neon-glass desktop=<n> count=<c>")
-    function goToDesktop(n) { Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/KWin", "org.kde.KWin.setCurrentDesktop", String(n)]); svc.desktop = n; }
+    function goToDesktop(n) { Bridge.call("org.kde.KWin", "/KWin", "org.kde.KWin", "setCurrentDesktop", [n]); svc.desktop = n; }
 
     // ---------- Wi-Fi and Bluetooth ----------
     property bool wifiOn: true
@@ -93,7 +94,6 @@ Scope {
         stdout: SplitParser { onRead: radioSettle.restart() }
     }
     Timer { id: radioSettle; interval: 400; onTriggered: { radioQuery.running = true; if (svc.btOn) btQuery.running = true; } }
-    Component.onCompleted: radioQuery.running = true
     // ---------- Wi-Fi and Bluetooth pages in the island ----------
     // quickPage is "wifi" or "bt" while that page is open; the lists only refresh then.
     property string quickPage: ""
@@ -204,37 +204,39 @@ Scope {
     Timer {
         id: wallSettle
         interval: 1000
-        onTriggered: Quickshell.execDetached(["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript",
+        onTriggered: Bridge.call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", [
             "desktops().forEach(d => { if (d.wallpaperPlugin !== 'org.neonglass.video') return; " +
             "d.currentConfigGroup = ['Wallpaper', 'org.neonglass.video', 'General']; d.writeConfig('Paused', " + svc.wallPaused + "); d.reloadConfig(); });"])
     }
     property var windows: []            // open windows from kwin/covered.js: [{ id, cls, title, active, min }]
-    function focusWindow(id) { Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/WindowsRunner", "org.kde.krunner1.Run", "0_" + id, ""]); }
+    function focusWindow(id) { Bridge.call("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Run", ["0_" + id, ""]); }
     // KWin window runner actions: 0 activate, 1 close, 2 minimise (checked on KWin 6.3)
-    function closeWindow(id) { Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/WindowsRunner", "org.kde.krunner1.Run", "1_" + id, ""]); }
-    function minimizeWindow(id) { Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/WindowsRunner", "org.kde.krunner1.Run", "2_" + id, ""]); }
-    Process {
-        running: true
-        command: ["sh", "-c",
-            "( sleep 0.6; s=org.kde.KWin; p=/Scripting; i=org.kde.kwin.Scripting; " +
-            "qdbus6 $s $p $i.unloadScript neon-glass-covered; qdbus6 $s $p $i.loadScript \"$0\" neon-glass-covered; " +
-            "qdbus6 $s $p $i.start ) >/dev/null 2>&1 & exec journalctl --user -f -n 0 -o cat -u plasma-kwin_wayland.service",
-            Quickshell.shellPath("kwin/covered.js")]
-        stdout: SplitParser {
-            onRead: line => {
-                const m = line.match(/neon-glass covered=(\d)(?: app=(\S*))?/);
-                if (m) { svc.covered = m[1] === "1"; svc.fullApp = (m[2] || "").toLowerCase(); }
-                const km = line.match(/neon-glass key=(\w+)/);
-                if (km) { svc.shortcut(km[1]); return; }
-                const fm = line.match(/neon-glass filled=(\d)/);
-                if (fm) { svc.desktopFilled = fm[1] === "1"; return; }
-                const dm = line.match(/neon-glass desktop=(\d+) count=(\d+)/);
-                if (dm) { svc.desktop = +dm[1]; svc.desktopCount = +dm[2]; return; }
-                const wl = line.indexOf("neon-glass windows=");
-                if (wl >= 0) { try { svc.windows = JSON.parse(line.slice(wl + 19)); } catch (e) {} return; }
-                const o = line.match(/neon-glass overlap=(\d)/);
-                if (o) svc.overlap = o[1] === "1";
-            }
+    function closeWindow(id) { Bridge.call("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Run", ["1_" + id, ""]); }
+    function minimizeWindow(id) { Bridge.call("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Run", ["2_" + id, ""]); }
+    // kwin/covered.js calls Bridge (plugin/bridge.h) over D-Bus with each line; the bridge exists before the script is
+    // (re)loaded, so its first report is not missed
+    Component.onCompleted: {
+        radioQuery.running = true;
+        const k = ["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting"];
+        Bridge.call(k[0], k[1], k[2], "unloadScript", ["neon-glass-covered"]);
+        Bridge.call(k[0], k[1], k[2], "loadScript", [Quickshell.shellPath("kwin/covered.js"), "neon-glass-covered"]);
+        Bridge.call(k[0], k[1], k[2], "start");
+    }
+    Connections {
+        target: Bridge
+        function onReceived(line) {
+            const m = line.match(/neon-glass covered=(\d)(?: app=(\S*))?/);
+            if (m) { svc.covered = m[1] === "1"; svc.fullApp = (m[2] || "").toLowerCase(); }
+            const km = line.match(/neon-glass key=(\w+)/);
+            if (km) { svc.shortcut(km[1]); return; }
+            const fm = line.match(/neon-glass filled=(\d)/);
+            if (fm) { svc.desktopFilled = fm[1] === "1"; return; }
+            const dm = line.match(/neon-glass desktop=(\d+) count=(\d+)/);
+            if (dm) { svc.desktop = +dm[1]; svc.desktopCount = +dm[2]; return; }
+            const wl = line.indexOf("neon-glass windows=");
+            if (wl >= 0) { try { svc.windows = JSON.parse(line.slice(wl + 19)); } catch (e) {} return; }
+            const o = line.match(/neon-glass overlap=(\d)/);
+            if (o) svc.overlap = o[1] === "1";
         }
     }
     // Hovering a screen edge (or the pills themselves) reveals that row; it hides again shortly after.
