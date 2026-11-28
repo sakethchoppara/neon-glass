@@ -1059,6 +1059,10 @@ PanelWindow {
                                     primary: win.svc.shuffleMinutes > 0
                                     onClicked: win.svc.setShuffle(!(win.svc.shuffleMinutes > 0))
                                 }
+                                SmallButton {
+                                    label: "Sort · " + win.svc.wallSorts[win.svc.wallSort]
+                                    onClicked: { win.svc.wallSort = (win.svc.wallSort + 1) % 4; wallGrid.positionViewAtBeginning(); }
+                                }
                             }
                             SmallButton {
                                 x: 696 - width; y: 64

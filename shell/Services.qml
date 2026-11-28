@@ -431,13 +431,19 @@ Scope {
         return m ? m[1].trim() : "";
     }
     readonly property string liveDir: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/neon-glass/wallpapers/live"
-    property var catalog: []            // [{ url, still, name }] by name
+    property var catalog: []            // [{ url, still, name }] in wallSort order
+    // Walls tab order: 0 A–Z, 1 Z–A, 2 newest first, 3 oldest first (not saved: a restart goes back to A–Z)
+    property int wallSort: 0
+    readonly property var wallSorts: ["A–Z", "Z–A", "Newest", "Oldest"]
     FolderListModel {
         id: liveFolder
         folder: "file://" + svc.liveDir
         nameFilters: ["*-loop.mp4"]
         showDirs: false
-        sortField: FolderListModel.Name
+        sortField: svc.wallSort < 2 ? FolderListModel.Name : FolderListModel.Time   // Time is newest first
+        sortReversed: svc.wallSort === 1 || svc.wallSort === 3
+        property int order: svc.wallSort
+        onOrderChanged: Qt.callLater(refresh)
         function refresh() {
             const out = [];
             for (let i = 0; i < count; i++) {
