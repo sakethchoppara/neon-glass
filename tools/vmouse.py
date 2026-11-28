@@ -5,7 +5,8 @@
      click left|right|middle
      scroll N      vertical wheel clicks (positive = up)
      type TEXT     type lowercase letters and digits (a keyboard is part of the device)
-     key NAME      press one key: enter, esc, backspace, down, up
+     key NAME      press one key: enter, esc, backspace, down, up, tab, alt
+     hold NAME / release NAME   keep a key down (e.g. hold alt, key tab, release alt)
      quit
 Needs write access to /dev/uinput. After it starts, make its acceleration flat so moves are exact:
      D=$(the /org/kde/KWin/InputDevice/eventN whose name is "neon-glass test mouse")
@@ -17,7 +18,7 @@ FIFO = sys.argv[1]
 EV_SYN, EV_KEY, EV_REL = 0, 1, 2
 REL_X, REL_Y, REL_WHEEL = 0, 1, 8
 BTN = {"left": 0x110, "right": 0x111, "middle": 0x112}
-KEYS = {"enter": 28, "esc": 1, "backspace": 14, " ": 57, "-": 12, "/": 53, ".": 52, "down": 108, "up": 103}
+KEYS = {"enter": 28, "esc": 1, "backspace": 14, " ": 57, "-": 12, "/": 53, ".": 52, "down": 108, "up": 103, "alt": 56, "tab": 15}
 for i, ch in enumerate("1234567890"): KEYS[ch] = 2 + i
 for row, start in (("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44)):
     for i, ch in enumerate(row): KEYS[ch] = start + i
@@ -71,5 +72,7 @@ while True:
             elif p[0] in ("type", "key"):
                 for k in ([KEYS[c] for c in " ".join(p[1:])] if p[0] == "type" else [KEYS[p[1]]]):
                     emit(EV_KEY, k, 1); syn(); time.sleep(0.02); emit(EV_KEY, k, 0); syn(); time.sleep(0.03)
+            elif p[0] in ("hold", "release"):
+                emit(EV_KEY, KEYS[p[1]], 1 if p[0] == "hold" else 0); syn()
             elif p[0] == "scroll":
                 emit(EV_REL, REL_WHEEL, int(p[1])); syn()

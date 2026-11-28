@@ -108,8 +108,12 @@ kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
 kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
 kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 10
 kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 3
+# Alt+Tab: the Neon Glass switcher (switcher/, linked so edits apply on the next Alt+Tab)
+mkdir -p "$HOME/.local/share/kwin/tabbox"
+ln -sfn "$REPO/switcher" "$HOME/.local/share/kwin/tabbox/neon-glass"
+kwriteconfig6 --file kwinrc --group TabBox --key LayoutName neon-glass
 qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-say "Turned on glass blur"
+say "Turned on glass blur and the Neon Glass Alt+Tab switcher"
 
 # ---------- Konsole + fastfetch ----------
 mkdir -p "$HOME/.local/share/konsole" "$CONF/fastfetch" "$DATA/logos" "$BIN"

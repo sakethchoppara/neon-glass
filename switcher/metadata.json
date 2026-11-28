@@ -1,0 +1,10 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Description": "Neon Glass Alt+Tab: a glass row of window previews",
+        "Id": "neon-glass",
+        "License": "GPL",
+        "Name": "Neon Glass"
+    },
+    "X-Plasma-API": "declarativeappletscript"
+}
