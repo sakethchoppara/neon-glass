@@ -102,6 +102,8 @@ if "$REPO/lockscreen/install-lockscreen.sh" >/dev/null; then
 else
   warn "Could not install the lock screen; Plasma's own stays in place"
 fi
+grep -qs neon-glass /etc/sddm.conf.d/zz-neon-glass.conf ||
+  say "For the same look on the login screen after boot: sudo $REPO/sddm/install-sddm.sh"
 
 # ---------- KWin: blur behind translucent windows and panels ----------
 kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
