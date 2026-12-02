@@ -22,7 +22,7 @@ the dynamic island, the notification pill, the launcher, the terminal and the lo
 Needs KDE Plasma 6 on Wayland.
 
 ```sh
-git clone https://github.com/<you>/neon-glass && cd neon-glass
+git clone https://github.com/sakethchoppara/neon-glass && cd neon-glass
 # 1. build dependencies: see the apt line at the top of tools/build-quickshell.sh
 ./tools/build-quickshell.sh     # builds Quickshell into ~/.local (takes a few minutes)
 ./install.sh
