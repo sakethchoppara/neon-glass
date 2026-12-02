@@ -23,6 +23,7 @@ PanelWindow {
     readonly property bool live: !!player && svc.playing && !svc.playerIsFullscreen
     property bool open: false
     property string tab: "media"
+    property int clipSel: 0          // the clipboard row picked with the arrow keys
     property var alertData: null
     property var lastAlert: ({})
     property var noteData: null          // the notification card showing now
@@ -34,8 +35,8 @@ PanelWindow {
     property var calDay: null           // Calendar tab: the day picked in the month grid (shows its agenda)
     property var calEvent: null         // Calendar tab: the event whose details are open
     property string wallTarget: "both"  // Walls tab: where a picked video goes (desktop, lock or both)
-    onOpenChanged: if (!open) { sub = ""; joinSsid = ""; calDay = null; calEvent = null; }
-    onTabChanged: { sub = ""; calDay = null; calEvent = null; if (tab === "alerts") svc.unread = 0; }
+    onOpenChanged: if (open) clipSel = 0; else { sub = ""; joinSsid = ""; calDay = null; calEvent = null; }
+    onTabChanged: { clipSel = 0; sub = ""; calDay = null; calEvent = null; if (tab === "alerts") svc.unread = 0; }
     Binding { target: win.svc; property: "quickPage"; value: win.open && win.tab === "system" ? win.sub : "" }
     Binding { target: win.svc; property: "statsWanted"; value: win.open && win.tab === "system" }
     Binding { target: win.svc; property: "barsWanted"; value: win.mode === "rest" && win.live && !win.hidden }
@@ -46,7 +47,9 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.namespace: "neon-glass-island"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None   // never steals typing; Esc works after a click inside
+    // never steals typing; Esc works after a click inside. The clipboard takes the keyboard while it shows
+    // (↑↓ pick, Enter copies), as Meta+V opens it without a click; moving the pointer away still closes it.
+    WlrLayershell.keyboardFocus: !open ? WlrKeyboardFocus.None : tab === "clipboard" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
     // Full size (room for the spring's overshoot) only while the island moves or is bigger than the pill; once the
     // pill has settled the surface hugs it, so KWin does not blend 840x394 of nothing over a playing video wallpaper.
     // Any change makes settled false first, so the surface is full size again before the spring starts.
@@ -151,7 +154,19 @@ PanelWindow {
         function calendarEvent(upcomingIndex: int): void { win.show("calendar"); win.calEvent = win.svc.upcoming[upcomingIndex] || null; }
     }
 
-    Item { focus: true; Keys.onEscapePressed: win.open = false }
+    Item {
+        focus: true
+        Keys.onEscapePressed: win.open = false
+        Keys.onPressed: e => {
+            const n = win.svc.clips.length;
+            if (!win.open || win.tab !== "clipboard" || n === 0) return;
+            if (e.key === Qt.Key_Down) win.clipSel = (win.clipSel + 1) % n;          // past the last: back to the top
+            else if (e.key === Qt.Key_Up) win.clipSel = (win.clipSel + n - 1) % n;   // above the first: to the bottom
+            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { win.svc.copyClip(win.svc.clips[Math.min(win.clipSel, n - 1)].text); win.open = false; }
+            else return;
+            e.accepted = true;
+        }
+    }
 
     Rectangle {
         id: body
@@ -1183,14 +1198,17 @@ PanelWindow {
                                 clip: true; spacing: 6
                                 boundsBehavior: Flickable.StopAtBounds
                                 model: win.svc.clips
+                                currentIndex: win.clipSel
+                                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
                                 delegate: Rectangle {
                                     id: cr
                                     required property var modelData
                                     required property int index
                                     width: clipList.width - 8; height: 50; radius: 14
-                                    color: crRow.hovered ? Theme.alpha(Theme.accent, 0.08) : Theme.tile
+                                    readonly property bool picked: cr.index === win.clipSel
+                                    color: picked ? Theme.alpha(Theme.accent, 0.14) : crRow.hovered ? Theme.alpha(Theme.accent, 0.08) : Theme.tile
                                     HoverHandler { id: crRow }      // the whole row, × included, so the × stays while you reach it
-                                    border.color: cr.index === 0 ? Theme.alpha(Theme.accent, 0.4) : Theme.line
+                                    border.color: picked ? Theme.alpha(Theme.accent, 0.7) : cr.index === 0 ? Theme.alpha(Theme.accent, 0.4) : Theme.line
                                     Text {
                                         x: 14; anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - 14 - 110
@@ -1207,6 +1225,7 @@ PanelWindow {
                                         id: crHover
                                         width: parent.width - 40; height: parent.height
                                         hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onEntered: win.clipSel = cr.index
                                         onClicked: { win.svc.copyClip(cr.modelData.text); win.open = false; }
                                     }
                                     Rectangle {
