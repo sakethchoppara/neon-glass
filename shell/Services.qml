@@ -42,6 +42,35 @@ Scope {
     }
     readonly property bool playing: !!player && player.isPlaying
     readonly property var lyrics: ({})  // lyrics cache shared by every screen's NowPlaying card
+    // Spotify's queue for the NowPlaying card's Queue view, from the Web API (scripts/spotify-queue.py; MPRIS has none).
+    // Read when the view opens, 1.5 s after a track change, after a skip, and every 20 s while a Queue view is
+    // open on some screen (Spotify announces no queue changes, e.g. a song added in the app).
+    property var spotifyCurrent: null       // { name, artists, art, uri, ms }
+    property var spotifyQueue: []           // up to 20 items Spotify returns, next first
+    property string spotifyContext: ""      // what it plays from: "Liked Songs", a playlist or album name
+    property string spotifyQueueError: ""   // "login" until `spotify-queue.py login <client id>`; "premium", "offline", "http N"
+    property int queueViews: 0              // Queue views open now (one per screen)
+    property bool queueBusy: queueProc.running
+    function refreshQueue() { queueSettle.restart(); }
+    // play the queued track at index i: Spotify can only skip, so skip i + 1 times (as its own queue does)
+    function playQueued(i) { if (!queueProc.running) { queueProc.args = ["skip", String(i + 1)]; queueProc.running = true; } }
+    Timer { id: queueSettle; interval: 1500; onTriggered: if (!queueProc.running) { queueProc.args = []; queueProc.running = true; } }
+    Timer { running: svc.queueViews > 0; interval: 20000; repeat: true; onTriggered: svc.refreshQueue() }
+    Process {
+        id: queueProc
+        property var args: []
+        command: ["python3", "-I", Quickshell.shellPath("scripts/spotify-queue.py")].concat(args)
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const r = JSON.parse(text);
+                    svc.spotifyQueueError = r.error || "";
+                    if (r.error) return;
+                    svc.spotifyCurrent = r.current; svc.spotifyQueue = r.queue || []; svc.spotifyContext = r.context || "";
+                } catch (e) {}
+            }
+        }
+    }
     // true when the player is the fullscreen app (a film in the browser): no music activity for it then
     readonly property bool playerIsFullscreen: {
         if (!covered || !player || !fullApp) return false;
@@ -201,7 +230,8 @@ Scope {
 
     // A screen's video wallpaper (plugin org.neonglass.video) pauses while nobody can see it; all pause in power saver.
     // Settled for a second first, so dragging a window across the screen does not flip it back and forth.
-    readonly property string wallPaused: powerSaver ? "all" : filledScreens.join(" ")
+    property var playerScreens: []      // screens ("x,y") the full-screen NowPlaying player covers
+    readonly property string wallPaused: powerSaver ? "all" : filledScreens.concat(playerScreens).join(" ")
     onWallPausedChanged: wallSettle.restart()
     Timer {
         id: wallSettle

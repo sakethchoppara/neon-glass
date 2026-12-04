@@ -20,8 +20,8 @@ ShellRoot {
             required property ShellScreen modelData
 
             Island { screen: perScreen.modelData; svc: services }
-            DesktopClock { screen: perScreen.modelData }
-            NowPlaying { screen: perScreen.modelData; svc: services }   // Spotify + lyrics, bottom-right
+            NowPlaying { id: nowPlaying; screen: perScreen.modelData; svc: services }   // Spotify full screen, under windows
+            DesktopClock { screen: perScreen.modelData; visible: !nowPlaying.shown }
             Dock { screen: perScreen.modelData; svc: services }
         }
     }

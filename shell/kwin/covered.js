@@ -109,6 +109,7 @@ reportWindows();
 let lastFilled = null;
 function fills(w) {
     if (!w || w.minimized || w.hidden || !w.normalWindow || !onCurrentDesktop(w)) return false;
+    if (w.resourceClass === "quickshell") return false;   // the shell's own surfaces, e.g. the full-screen player
     if (w.fullScreen) return true;
     const a = workspace.clientArea(KWin.MaximizeArea, w), g = w.frameGeometry;
     return g.width >= a.width - 4 && g.height >= a.height - 4;
