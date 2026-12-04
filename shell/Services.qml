@@ -227,6 +227,16 @@ Scope {
         Bridge.call(k[0], k[1], k[2], "loadScript", [Quickshell.shellPath("kwin/covered.js"), "neon-glass-covered"]);
         Bridge.call(k[0], k[1], k[2], "start");
     }
+    // The script sometimes disappears from KWin while the shell runs (seen 2026-12-04, cause unknown), and the
+    // island then never hears about windows again. loadScript does nothing while it is loaded (returns -1),
+    // so asking again every 30 s brings it back without touching a running one.
+    Timer {
+        interval: 30000; repeat: true; running: true
+        onTriggered: {
+            Bridge.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript", [Quickshell.shellPath("kwin/covered.js"), "neon-glass-covered"]);
+            Bridge.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "start");
+        }
+    }
     Connections {
         target: Bridge
         function onReceived(line) {
