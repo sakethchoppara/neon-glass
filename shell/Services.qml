@@ -41,6 +41,7 @@ Scope {
         return ps.length ? ps[0] : null;
     }
     readonly property bool playing: !!player && player.isPlaying
+    readonly property var lyrics: ({})  // lyrics cache shared by every screen's NowPlaying card
     // true when the player is the fullscreen app (a film in the browser): no music activity for it then
     readonly property bool playerIsFullscreen: {
         if (!covered || !player || !fullApp) return false;
@@ -191,21 +192,26 @@ Scope {
     // ---------- auto-hide while a window fills the screen ----------
     // kwin/covered.js sends "neon-glass covered=0|1" over D-Bus (Bridge, below) when the active window
     // becomes (or stops being) fullscreen.
-    property bool covered: false        // the active window is fullscreen
+    // Each is per screen: a window on one screen leaves the other screen's island and wallpaper alone.
+    property bool covered: false        // the active window is fullscreen (alerts and notifications hold back on every screen)
     property string fullApp: ""         // its window class, e.g. "firefox-esr"
-    property bool overlap: false        // some window sits where the island rests
-    property bool desktopFilled: false  // some window fills the screen, so the wallpaper cannot be seen
+    property string coveredScreen: ""   // the screen it is fullscreen on (output name, e.g. "HDMI-A-1")
+    property var overlapScreens: []     // screens where some window sits in the island's spot
+    property var filledScreens: []      // screens ("x,y" corners) a window fills, so their wallpaper cannot be seen
 
-    // A video wallpaper (plugin org.neonglass.video) pauses while nobody can see it, or in power saver.
+    // A screen's video wallpaper (plugin org.neonglass.video) pauses while nobody can see it; all pause in power saver.
     // Settled for a second first, so dragging a window across the screen does not flip it back and forth.
-    readonly property bool wallPaused: desktopFilled || powerSaver
+    readonly property string wallPaused: powerSaver ? "all" : filledScreens.join(" ")
     onWallPausedChanged: wallSettle.restart()
     Timer {
         id: wallSettle
         interval: 1000
         onTriggered: Bridge.call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", [
+            "const f = " + JSON.stringify(svc.wallPaused.split(" ")) + "; " +
             "desktops().forEach(d => { if (d.wallpaperPlugin !== 'org.neonglass.video') return; " +
-            "d.currentConfigGroup = ['Wallpaper', 'org.neonglass.video', 'General']; d.writeConfig('Paused', " + svc.wallPaused + "); d.reloadConfig(); });"])
+            "const g = d.screen < 0 ? null : screenGeometry(d.screen); " +
+            "const p = f[0] === 'all' || !g || f.indexOf(g.x + ',' + g.y) >= 0; " +
+            "d.currentConfigGroup = ['Wallpaper', 'org.neonglass.video', 'General']; d.writeConfig('Paused', p); d.reloadConfig(); });"])
     }
     property var windows: []            // open windows from kwin/covered.js: [{ id, cls, title, active, min }]
     function focusWindow(id) { Bridge.call("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Run", ["0_" + id, ""]); }
@@ -224,18 +230,18 @@ Scope {
     Connections {
         target: Bridge
         function onReceived(line) {
-            const m = line.match(/neon-glass covered=(\d)(?: app=(\S*))?/);
-            if (m) { svc.covered = m[1] === "1"; svc.fullApp = (m[2] || "").toLowerCase(); }
+            const m = line.match(/neon-glass covered=(\d)(?: app=(\S*))?(?: screen=(\S*))?/);
+            if (m) { svc.covered = m[1] === "1"; svc.fullApp = (m[2] || "").toLowerCase(); svc.coveredScreen = m[3] || ""; }
             const km = line.match(/neon-glass key=(\w+)/);
             if (km) { svc.shortcut(km[1]); return; }
-            const fm = line.match(/neon-glass filled=(\d)/);
-            if (fm) { svc.desktopFilled = fm[1] === "1"; return; }
+            const fm = line.match(/neon-glass filled=(.*)$/);
+            if (fm) { svc.filledScreens = fm[1].split(" ").filter(x => x); return; }
             const dm = line.match(/neon-glass desktop=(\d+) count=(\d+)/);
             if (dm) { svc.desktop = +dm[1]; svc.desktopCount = +dm[2]; return; }
             const wl = line.indexOf("neon-glass windows=");
             if (wl >= 0) { try { svc.windows = JSON.parse(line.slice(wl + 19)); } catch (e) {} return; }
-            const o = line.match(/neon-glass overlap=(\d)/);
-            if (o) svc.overlap = o[1] === "1";
+            const o = line.match(/neon-glass overlap=(\S*)/);
+            if (o) svc.overlapScreens = o[1].split(",").filter(x => x);
         }
     }
     // Hovering a screen edge (or the pills themselves) reveals that row; it hides again shortly after.
@@ -243,7 +249,8 @@ Scope {
     property bool revealBottom: false
     property int topHovers: 0
     property int bottomHovers: 0
-    readonly property bool hideTop: (covered || overlap) && !revealTop   // the island gives way to any window in its spot
+    // the island on screen `name` gives way to a window in its spot there, or one fullscreen there
+    function hideTop(name) { return (covered && coveredScreen === name || overlapScreens.indexOf(name) >= 0) && !revealTop; }
     readonly property bool hideBottom: !revealBottom    // the dock always waits for a hover
     function hoverTop(on) { topHovers = Math.max(0, topHovers + (on ? 1 : -1)); if (on) { revealTop = true; topHide.stop(); } else if (!topHovers) topHide.restart(); }
     function hoverBottom(on) { bottomHovers = Math.max(0, bottomHovers + (on ? 1 : -1)); if (on) { revealBottom = true; bottomHide.stop(); } else if (!bottomHovers) bottomHide.restart(); }
@@ -259,7 +266,7 @@ Scope {
         function nextWallpaper(): void { svc.nextWallpaper(); }
         function syncCalendar(): void { svc.syncCalendar(); }    // skip to another catalog video now
         function peekDock(): void { svc.revealBottom = true; peekHide.restart(); }   // shows the dock for 3 s (testing, or a key binding)
-        function state(): string { return JSON.stringify({ filled: svc.desktopFilled, wallPaused: svc.wallPaused, powerSaver: svc.powerSaver, lowPower: Theme.lowPower, glass: String(Theme.glass), desktop: svc.desktop, desktops: svc.desktopCount, wifi: svc.wifiOn, bt: svc.btOn, caps: svc.caps, cpu: svc.cpu, covered: svc.covered, overlap: svc.overlap, revealTop: svc.revealTop, revealBottom: svc.revealBottom, topHovers: svc.topHovers, bottomHovers: svc.bottomHovers }); }
+        function state(): string { return JSON.stringify({ filled: svc.filledScreens, wallPaused: svc.wallPaused, powerSaver: svc.powerSaver, lowPower: Theme.lowPower, glass: String(Theme.glass), desktop: svc.desktop, desktops: svc.desktopCount, wifi: svc.wifiOn, bt: svc.btOn, caps: svc.caps, cpu: svc.cpu, covered: svc.covered, coveredScreen: svc.coveredScreen, overlap: svc.overlapScreens, revealTop: svc.revealTop, revealBottom: svc.revealBottom, topHovers: svc.topHovers, bottomHovers: svc.bottomHovers }); }
     }
 
     // ---------- power saver ----------

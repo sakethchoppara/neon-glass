@@ -60,9 +60,9 @@ PanelWindow {
     // input only where the island is: a 3px strip at the screen edge above it while hidden, else the island
     mask: Region { item: zone }
 
-    // Hidden while any window sits in the island's spot (or one is fullscreen); touching the top edge
-    // right above it brings it back over the window.
-    readonly property bool hidden: svc.hideTop && mode === "rest"
+    // Hidden while any window sits in this screen's island spot (or one is fullscreen on this screen); touching
+    // the top edge right above it brings it back over the window.
+    readonly property bool hidden: svc.hideTop(screen ? screen.name : "") && mode === "rest"
     Item {
         id: zone
         x: body.x; width: body.width

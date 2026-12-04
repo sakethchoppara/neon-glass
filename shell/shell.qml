@@ -21,6 +21,7 @@ ShellRoot {
 
             Island { screen: perScreen.modelData; svc: services }
             DesktopClock { screen: perScreen.modelData }
+            NowPlaying { screen: perScreen.modelData; svc: services }   // Spotify + lyrics, bottom-right
             Dock { screen: perScreen.modelData; svc: services }
         }
     }

@@ -12,7 +12,8 @@ function covers(w) {
 
 function report() {
     const w = workspace.activeWindow;
-    const line = covers(w) ? "neon-glass covered=1 app=" + (w.resourceClass || "") : "neon-glass covered=0 app=";
+    const line = covers(w) ? "neon-glass covered=1 app=" + (w.resourceClass || "") + " screen=" + (w.output ? w.output.name : "")
+                          : "neon-glass covered=0 app= screen=";
     if (line !== last) {
         last = line;
         send(line);
@@ -35,19 +36,22 @@ let lastOverlap = null;
 function onCurrentDesktop(w) {
     return w.onAllDesktops || w.desktops.some(d => d.id === workspace.currentDesktop.id);   // desktop objects are not ===
 }
+// The screens (output names) whose island spot window w covers; each screen's island hides on its own.
 function overlaps(w) {
-    if (!w || w.minimized || w.hidden || w.hiddenByShowDesktop || !w.normalWindow && !w.dialog || !onCurrentDesktop(w)) return false;
-    if (w.resourceClass === "quickshell" || w.resourceClass === "plasmashell") return false;   // the shell's own surfaces
+    if (!w || w.minimized || w.hidden || w.hiddenByShowDesktop || !w.normalWindow && !w.dialog || !onCurrentDesktop(w)) return [];
+    if (w.resourceClass === "quickshell" || w.resourceClass === "plasmashell") return [];   // the shell's own surfaces
     const g = w.frameGeometry;
-    return workspace.screens.some(o => {
+    return workspace.screens.filter(o => {
         const s = o.geometry, cx = s.x + s.width / 2;
         return g.x < cx + ISLAND_HALF_WIDTH && g.x + g.width > cx - ISLAND_HALF_WIDTH &&
                g.y < s.y + ISLAND_BOTTOM && g.y + g.height > s.y;
-    });
+    }).map(o => o.name);
 }
 function reportOverlap() {
-    const by = workspace.windowList().filter(overlaps).map(w => w.resourceClass);   // named in the line for debugging
-    const line = "neon-glass overlap=" + (by.length ? 1 : 0) + " by=" + by.join(",");
+    const screens = new Set(), by = [];
+    workspace.windowList().forEach(w => { const o = overlaps(w); if (o.length) { by.push(w.resourceClass); o.forEach(n => screens.add(n)); } });
+    // "neon-glass overlap=eDP-1,HDMI-A-1 by=konsole" (by is for debugging); empty list = every spot is free
+    const line = "neon-glass overlap=" + [...screens].sort().join(",") + " by=" + by.join(",");
     if (line !== lastOverlap) {
         lastOverlap = line;
         send(line);
@@ -100,7 +104,8 @@ workspace.windowActivated.connect(reportWindows);
 reportWindows();
 
 // ---- is the desktop hidden: some window on this desktop fills its screen (maximised or fullscreen)? ----
-// The shell pauses a video wallpaper then, since nobody can see it.
+// The shell pauses that screen's video wallpaper then, since nobody can see it. Screens are sent as "x,y"
+// (their top-left corner), which is how Plasma's desktop scripting can tell its desktops apart.
 let lastFilled = null;
 function fills(w) {
     if (!w || w.minimized || w.hidden || !w.normalWindow || !onCurrentDesktop(w)) return false;
@@ -109,13 +114,15 @@ function fills(w) {
     return g.width >= a.width - 4 && g.height >= a.height - 4;
 }
 function reportFilled() {
-    const f = workspace.windowList().some(fills);
-    if (f !== lastFilled) { lastFilled = f; send("neon-glass filled=" + (f ? 1 : 0)); }
+    const f = new Set(workspace.windowList().filter(w => fills(w) && w.output).map(w => w.output.geometry.x + "," + w.output.geometry.y));
+    const line = "neon-glass filled=" + [...f].sort().join(" ");
+    if (line !== lastFilled) { lastFilled = line; send(line); }
 }
 workspace.windowList().forEach(w => { w.frameGeometryChanged.connect(reportFilled); w.minimizedChanged.connect(reportFilled); w.fullScreenChanged.connect(reportFilled); });
 workspace.windowAdded.connect(w => { w.frameGeometryChanged.connect(reportFilled); w.minimizedChanged.connect(reportFilled); w.fullScreenChanged.connect(reportFilled); reportFilled(); });
 workspace.windowRemoved.connect(reportFilled);
 workspace.currentDesktopChanged.connect(reportFilled);
+workspace.screensChanged.connect(reportFilled);
 reportFilled();
 
 // ---- the current virtual desktop and how many there are (so the shell need not poll) ----
@@ -140,6 +147,7 @@ workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(watch);
 workspace.windowActivated.connect(w => { watch(w); report(); });
 workspace.currentDesktopChanged.connect(report);
+workspace.windowList().forEach(w => w.outputChanged && w.outputChanged.connect(report));   // fullscreen window moved to another screen
 report();
 
 // The island shows volume and brightness itself, so Plasma's own pop-up is made invisible.
