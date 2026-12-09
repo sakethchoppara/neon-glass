@@ -243,7 +243,49 @@ Scope {
             "const p = f[0] === 'all' || !g || f.indexOf(g.x + ',' + g.y) >= 0; " +
             "d.currentConfigGroup = ['Wallpaper', 'org.neonglass.video', 'General']; d.writeConfig('Paused', p); d.reloadConfig(); });"])
     }
-    property var windows: []            // open windows from kwin/covered.js: [{ id, cls, title, active, min }]
+    property var windows: []            // open windows from kwin/covered.js: [{ id, cls, title, active, min, here }]
+
+    // ---------- keyboard lights: the cover's colour while the Spotify background (NowPlaying) is up and playing ----------
+    // neon-keyboard hold puts the keyboard in its per-key mode and streams the cover's colour live (RAM only, so
+    // song changes wear nothing); on pause, or when windows cover the player everywhere, it stops and the
+    // keyboard's saved effect comes back. Does nothing without the keyboard (or its udev rule).
+    readonly property var spotify: players.find(p => [p.desktopEntry, p.identity].some(n => n && n.toLowerCase().indexOf("spotify") >= 0)) || null
+    readonly property bool spotifyShown: playerScreens.length > 0 && !!spotify && spotify.isPlaying
+    readonly property string spotifyArt: spotify ? (spotify.trackArtUrl || "") : ""
+    // the island's Keyboard page: what the keys show (neon-keyboard state), and one command at a time
+    property var kb: ({ connected: false })
+    property int kbLastEffect: 17          // what the page's switch turns back on
+    Process {
+        id: kbQuery
+        command: ["neon-keyboard", "state"]
+        stdout: StdioCollector { onStreamFinished: { try { svc.kb = JSON.parse(text); if (svc.kb.effect > 0) svc.kbLastEffect = svc.kb.effect; } catch (e) { svc.kb = { connected: false }; } } }
+    }
+    function kbRefresh() { if (!kbQuery.running) kbQuery.running = true; }
+    property var kbQueue: []
+    Process {
+        id: kbCmd
+        onExited: { if (svc.kbQueue.length) { command = svc.kbQueue.shift(); running = true; } else { kbLater.interval = 300; kbLater.restart(); } }
+    }
+    Timer { id: kbLater; interval: 300; onTriggered: svc.kbRefresh() }
+    function kbRun(args) {
+        const c = ["neon-keyboard"].concat(args);
+        if (kbCmd.running) kbQueue = [c];         // only the newest waiting command matters (a dragged slider)
+        else { kbCmd.command = c; kbCmd.running = true; }
+    }
+    // a mirror runs on its own (it lasts until stopped), so it is started detached
+    function kbMirror(screen) {
+        if (screen) Quickshell.execDetached(["neon-keyboard", "mirror", String(screen)]);
+        else kbRun(["mirror", "stop"]);
+        kbLater.interval = 1500; kbLater.restart();
+    }
+    Process {
+        id: keyLights
+        command: ["neon-keyboard", "hold"]
+        running: svc.spotifyShown && svc.kb.spotify !== false
+        stdinEnabled: true
+        onStarted: if (svc.spotifyArt) write(svc.spotifyArt + "\n")
+    }
+    onSpotifyArtChanged: if (keyLights.running && spotifyArt) keyLights.write(spotifyArt + "\n")
     function focusWindow(id) { Bridge.call("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Run", ["0_" + id, ""]); }
     // KWin window runner actions: 0 activate, 1 close, 2 minimise (checked on KWin 6.3)
     function closeWindow(id) { Bridge.call("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Run", ["1_" + id, ""]); }

@@ -9,9 +9,18 @@ Report 5 (the bootloader) is never used.
     neon-keyboard color HEX|accent  one steady colour
     neon-keyboard accent            the running effect in the wallpaper's accent (neon-theme runs this);
                                     off, rainbow and the per-key pattern are left alone
+    neon-keyboard hold              while it runs, the keys show album art colours: each line on stdin is a cover
+                                    URL or file. Saves nothing per song (live colours in RAM); entering and leaving
+                                    costs one saved write each. On EOF or SIGTERM the saved effect comes back.
+    neon-keyboard mirror N          the keys show what screen N shows (1 laptop, 2 external), live; Ctrl+C ends.
+                                    The first time per screen, KDE asks which screen to share (the screen-share
+                                    portal); the choice is remembered. Needs gstreamer1.0-pipewire.
+    neon-keyboard mirror stop       end a running mirror
+    neon-keyboard spotify on|off    whether Spotify's covers take the keys (the shell runs hold)
+    neon-keyboard state             JSON for the island's Keyboard page
     neon-keyboard restore FILE      write a backup back
 Needs read/write on the keyboard's hidraw (a udev rule with TAG+="uaccess")."""
-import fcntl, glob, json, os, sys, time
+import fcntl, glob, json, os, sys, time, urllib.parse
 
 VID, PID = "0000258A", "0000010C"
 SIZE = 520
@@ -29,6 +38,7 @@ def device():
         # the interface whose descriptor has feature report 6 of 519 data bytes
         if f"{VID}:{PID}" in ue and b"\x85\x06" in desc and b"\x96\x07\x02\xb1\x02" in desc:
             return "/dev/" + os.path.basename(h)
+    if len(sys.argv) > 1 and sys.argv[1] == "state": print('{"connected": false}'); sys.exit(0)
     sys.exit("neon-keyboard: the K673 Pro (258a:010c) lighting channel was not found")
 
 def header(cmd, n, index=0):
@@ -61,6 +71,9 @@ def backup(fd):
     json.dump({"config": read(fd, CONFIG).hex(), "colours": read(fd, PALETTE).hex()}, open(path, "w"), indent=1)
     return path
 
+HELD = os.path.join(BACKUP, "held.json")   # the effect a live stream returns to, kept on disk in case it is killed
+SPOTIFY_OFF = os.path.join(BACKUP, "spotify-off")   # present: Spotify's covers do not take the keys
+
 # config block (128 bytes): 0x09 = 1 while the per-key (Self-define) colours show; 0x0A = current effect; effect n: 0x38+2n = brightness 0-4, 0x39+2n = speed<<4 | colour slot
 PERKEY, EFFECT, SLOTS, TRAILER = 0x09, 0x0A, 0x38, b"\x5a\xa5"
 
@@ -83,7 +96,8 @@ EFFECTS = {"off": 0, "steady": 1, "breathe": 2, "spectrum": 3, "flash-away": 4, 
 
 def set_effect(fd, e, color=None, bright=None, speed=None):
     """switch to effect e; color: RGB bytes (written to slot 0 of its row), RAINBOW, or None to keep its colour"""
-    cfg = bytearray(read(fd, CONFIG))
+    held = os.path.exists(HELD)          # a live stream has the keys: change what it hands back instead
+    cfg = bytearray(bytes.fromhex(json.load(open(HELD))["config"]) if held else read(fd, CONFIG))
     if cfg[-2:] != TRAILER: sys.exit("neon-keyboard: config block not as expected; nothing written")
     if isinstance(color, bytes):
         pal = bytearray(read(fd, PALETTE))
@@ -96,7 +110,8 @@ def set_effect(fd, e, color=None, bright=None, speed=None):
     elif cfg[s] == 0: cfg[s] = 4
     if speed is not None: cfg[s + 1] = (speed << 4) | (cfg[s + 1] & 0x0F)
     if color is not None: cfg[s + 1] = (cfg[s + 1] & 0xF0) | (RAINBOW if color == RAINBOW else 0)
-    write(fd, CONFIG, cfg)
+    if held: json.dump({"config": bytes(cfg).hex()}, open(HELD, "w"))
+    else: write(fd, CONFIG, cfg)
 
 def accent_rgb():
     return vivid(json.load(open(os.path.expanduser("~/.local/share/neon-glass/theme.json")))["accent"])
@@ -111,6 +126,175 @@ def opts(args):
             o["color"] = RAINBOW if v == "rainbow" else accent_rgb() if v == "accent" else bytes.fromhex(v.lstrip("#")[:6])
         else: sys.exit(f"neon-keyboard: unknown option {k}")
     return o
+
+LIVE = 0x08            # a colour per key in RAM only (no wear); index 0 = frame (126 x RGB), index 2 = stop
+
+def live(fd, frame):
+    """paint the keys without saving anything: frame = 126 x RGB (slot = column * 6 + row), or 3 bytes for all keys;
+    None hands the keys back to the saved effect"""
+    if frame is None: data, index = b"\0\0\0", 2
+    else: data, index = (frame * 126 if len(frame) == 3 else frame), 0
+    buf = bytearray(SIZE); buf[:8] = header(LIVE, len(data), index); buf[8:8 + len(data)] = data
+    fcntl.ioctl(fd, SET, buf)                 # ~13 ms; no reply needed (the reference tool's read + 50 ms pause
+                                              # only added latency)
+
+
+GAMMA = 1.4                                            # per-key: lighter than vivid()'s 2.2, for brightness
+COLS, ROWS = 16, 6                                     # the keys in use: 16 matrix columns of 6 rows
+
+def art_frame(src):
+    """the cover laid over the keyboard: each key takes the colour under it, saturated and gamma-corrected for the
+    LEDs, the brightest key at full; None if the cover cannot be read"""
+    import colorsys, io, urllib.request
+    from PIL import Image
+    try:
+        if src.startswith("file://"): src = urllib.parse.unquote(src[7:])
+        data = urllib.request.urlopen(src, timeout=5).read() if src.startswith("http") else open(src, "rb").read()
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception:
+        return None
+    w, h = img.size                                    # a band through the middle, in the keyboard's shape
+    band = img.crop((0, h // 2 - w * ROWS // COLS // 2, w, h // 2 + w * ROWS // COLS // 2)).resize((COLS, ROWS), Image.BOX)
+    hsv = [colorsys.rgb_to_hsv(*(c / 255 for c in band.getpixel((x, y)))) for x in range(COLS) for y in range(ROWS)]
+    frame = bytearray(126 * 3)
+    for i, (hue, sat, v) in enumerate(hsv):           # i = column * 6 + row, the keyboard's own slot order
+        # every key at full brightness: the cover gives each key its hue and saturation only
+        rgb = colorsys.hsv_to_rgb(hue, min(1, sat * 1.5), 1)
+        frame[i * 3:i * 3 + 3] = bytes(round(255 * c ** GAMMA) for c in rgb)
+    return bytes(frame)
+
+LOCK = os.path.join(BACKUP, "live.lock")
+MIRROR_PID = os.path.join(BACKUP, "mirror.pid")
+
+def stream(fd, frames, wait=False):
+    """per-key mode while frames() yields 378-byte frames (None = keep the last); then the saved effect comes back.
+    One stream at a time: a mirror waits for nothing, a hold (Spotify) gives way while a mirror runs."""
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    os.makedirs(BACKUP, exist_ok=True)
+    lock = open(LOCK, "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+    except BlockingIOError: return
+    if os.path.exists(HELD):                           # a stream that was killed: its saved effect still counts
+        orig = bytes.fromhex(json.load(open(HELD))["config"])
+    else:
+        orig = read(fd, CONFIG)
+        json.dump({"config": orig.hex()}, open(HELD, "w"))
+    cfg = bytearray(orig)
+    cfg[PERKEY], cfg[EFFECT] = 1, 21                   # live colours only show in the per-key mode
+    cfg[0x75] = 4                                      # its brightness, at max
+    try:
+        write(fd, CONFIG, cfg)
+        for f in frames():
+            if f is not None: live(fd, f)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            live(fd, None)
+            write(fd, CONFIG, orig)
+            os.remove(HELD)
+        except OSError:
+            pass                                       # unplugged: held.json stays, the next stream or restore uses it
+
+def hold(fd):
+    """album covers from stdin, faded into each other"""
+    import select
+    def frames():
+        shown = target = accent_rgb() * 126
+        while True:
+            if select.select([sys.stdin], [], [], 0.06)[0]:
+                line = sys.stdin.readline()
+                if not line: return
+                target = art_frame(line.strip()) or target
+            shown = bytes(round(a + (b - a) * 0.25) for a, b in zip(shown, target))
+            yield shown
+    stream(fd, frames)
+
+def screen_frame(img):
+    """a screen shrunk to the keys: hue and saturation as shown, dark stays darker but nothing goes black"""
+    import colorsys
+    small = img.resize((COLS, ROWS), 4)                # 4 = BOX, a true average
+    frame = bytearray(126 * 3)
+    for x in range(COLS):
+        for y in range(ROWS):
+            hue, sat, v = colorsys.rgb_to_hsv(*(c / 255 for c in small.getpixel((x, y))))
+            rgb = colorsys.hsv_to_rgb(hue, min(1, sat * 1.4), min(1, 0.15 + v * 1.2))
+            i = x * ROWS + y
+            frame[i * 3:i * 3 + 3] = bytes(round(255 * c ** GAMMA) for c in rgb)
+    return bytes(frame)
+
+def portal_stream(screen):
+    """(pipewire fd, node id) for one screen, through the xdg screen-share portal; the screen picked the first time
+    is remembered per number (a restore token)"""
+    import dbus, random
+    from dbus.mainloop.glib import DBusGMainLoop
+    from gi.repository import GLib
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    portal = bus.get_object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop")
+    cast = dbus.Interface(portal, "org.freedesktop.portal.ScreenCast")
+    sender = bus.get_unique_name()[1:].replace(".", "_")
+    tokens = os.path.join(BACKUP, "screens.json")
+    saved = json.load(open(tokens)) if os.path.exists(tokens) else {}
+    loop, out = GLib.MainLoop(), {}
+
+    def ask(method, *args, options):
+        tok = "ng%d" % random.randrange(1 << 30)
+        path = f"/org/freedesktop/portal/desktop/request/{sender}/{tok}"
+        def done(code, results):
+            out.clear(); out.update(code=int(code), results=results); loop.quit()
+        bus.add_signal_receiver(done, "Response", "org.freedesktop.portal.Request", path=path)
+        getattr(cast, method)(*args, dict(options, handle_token=tok))
+        loop.run()
+        if out["code"] != 0: sys.exit("neon-keyboard: screen sharing was refused or cancelled")
+        return out["results"]
+
+    session = ask("CreateSession", options={"session_handle_token": "ngsession"})["session_handle"]
+    opts = {"types": dbus.UInt32(1), "multiple": False, "persist_mode": dbus.UInt32(2), "cursor_mode": dbus.UInt32(1)}
+    if str(screen) in saved: opts["restore_token"] = saved[str(screen)]
+    ask("SelectSources", session, options=opts)
+    res = ask("Start", session, "", options={})
+    if "restore_token" in res:
+        saved[str(screen)] = str(res["restore_token"]); json.dump(saved, open(tokens, "w"))
+    node = int(res["streams"][0][0])
+    fd = cast.OpenPipeWireRemote(session, dbus.Dictionary({}, signature="sv")).take()
+    return fd, node
+
+def mirror(fd, screen):
+    import gi
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    from PIL import Image
+    Gst.init(None)
+    if not Gst.ElementFactory.find("pipewiresrc"):
+        sys.exit("neon-keyboard: mirroring needs the GStreamer PipeWire plugin: sudo apt install gstreamer1.0-pipewire")
+    pwfd, node = portal_stream(screen)
+    # shrink first (nearest: fast, and 9600 samples still average well into the keys), then convert the small
+    # picture: converting the full 2560x1440 first made each picture ~44 ms old, this way ~3 ms
+    pipe = Gst.parse_launch(f"pipewiresrc fd={pwfd} path={node} do-timestamp=true keepalive-time=1000 "
+                            "! videoscale method=0 ! video/x-raw,width=160,height=60 ! videoconvert "
+                            "! video/x-raw,format=RGB ! appsink name=sink max-buffers=1 drop=true sync=false")
+    sink = pipe.get_by_name("sink")
+    pipe.set_state(Gst.State.PLAYING)
+    open(MIRROR_PID, "w").write(f"{os.getpid()} {screen}")
+    def frames():
+        try:
+            last = None
+            while True:
+                # the portal sends a picture only when the screen changes; the keys need one every few dozen ms or
+                # they fall back to the stored per-key pattern, so the last picture is sent again meanwhile
+                sample = sink.emit("try-pull-sample", 20 * Gst.MSECOND)
+                if sample is not None:
+                    buf = sample.get_buffer()
+                    ok, info = buf.map(Gst.MapFlags.READ)
+                    last = screen_frame(Image.frombytes("RGB", (160, 60), bytes(info.data))); buf.unmap(info)
+                yield last
+        finally:
+            pipe.set_state(Gst.State.NULL)
+            try: os.remove(MIRROR_PID)
+            except OSError: pass
+    stream(fd, frames, wait=True)
 
 def show(name, data):
     print(f"{name} ({len(data)} bytes)")
@@ -144,6 +328,37 @@ def main():
             if cfg[PERKEY] or e == 0 or e > 18 or cfg[SLOTS + 2 * e + 1] & 0x0F == RAINBOW: print("left as it is"); return
             set_effect(fd, e, color=accent_rgb())
             print("effect", e, "in the accent")
+        elif cmd == "live":
+            if sys.argv[2] == "stop": live(fd, None)
+            else:
+                rgb = bytes.fromhex(sys.argv[2].lstrip("#")[:6]); end = time.time() + float(sys.argv[3] if len(sys.argv) > 3 else 5)
+                while time.time() < end: live(fd, rgb); time.sleep(0.03)
+        elif cmd == "hold":
+            if not os.path.exists(SPOTIFY_OFF): hold(fd)
+        elif cmd == "spotify":
+            os.makedirs(BACKUP, exist_ok=True)
+            if sys.argv[2] == "off": open(SPOTIFY_OFF, "w").close()
+            else:
+                try: os.remove(SPOTIFY_OFF)
+                except OSError: pass
+        elif cmd == "state":
+            # for the island's Keyboard page: what the keys show and what they return to after a live mode
+            cfg = bytes.fromhex(json.load(open(HELD))["config"]) if os.path.exists(HELD) else read(fd, CONFIG)
+            e = cfg[EFFECT]; slot = cfg[SLOTS + 2 * e + 1] if e <= 18 else 0
+            pal = b"" if os.path.exists(HELD) else read(fd, PALETTE)   # never ask the keyboard mid-stream
+            try: mirror_on = int(open(MIRROR_PID).read().split()[1]); os.kill(int(open(MIRROR_PID).read().split()[0]), 0)
+            except (OSError, ValueError, IndexError): mirror_on = 0
+            print(json.dumps({"connected": True, "effect": e, "perkey": bool(cfg[PERKEY]),
+                              "bright": cfg[SLOTS + 2 * e] if e <= 18 else cfg[0x75], "speed": slot >> 4,
+                              "rainbow": (slot & 0x0F) == RAINBOW, "rgb": "#" + pal[e * ROW:e * ROW + 3].hex() if pal and e <= 18 else "",
+                              "live": os.path.exists(HELD), "mirror": mirror_on,
+                              "spotify": not os.path.exists(SPOTIFY_OFF), "names": EFFECTS}))
+        elif cmd == "mirror":
+            if sys.argv[2] == "stop":
+                try: os.kill(int(open(MIRROR_PID).read().split()[0]), 15)
+                except (OSError, ValueError): print("no mirror running")
+            else:
+                mirror(fd, int(sys.argv[2]))
         elif cmd == "restore":
             b = json.load(open(sys.argv[2]))
             write(fd, PALETTE, bytes.fromhex(b["colours"]))

@@ -82,7 +82,7 @@ function reportWindows() {
     const list = workspace.windowList()
         .filter(w => w.normalWindow && !w.skipTaskbar && w.resourceClass !== "quickshell")
         .map(w => ({ id: w.internalId.toString(), cls: String(w.resourceClass), title: String(w.caption),
-                     active: w === workspace.activeWindow, min: !!w.minimized }));
+                     active: w === workspace.activeWindow, min: !!w.minimized, here: onCurrentDesktop(w) }));
     const line = JSON.stringify(list);
     if (line !== lastWindows) {
         lastWindows = line;
@@ -95,12 +95,14 @@ function watchList(w) {
     watchedList.add(w.internalId.toString());
     w.captionChanged.connect(reportWindows);
     w.minimizedChanged.connect(reportWindows);
+    w.desktopsChanged.connect(reportWindows);
     w.closed.connect(() => { watchedList.delete(w.internalId.toString()); reportWindows(); });
 }
 workspace.windowList().forEach(watchList);
 workspace.windowAdded.connect(w => { watchList(w); reportWindows(); });
 workspace.windowRemoved.connect(reportWindows);
 workspace.windowActivated.connect(reportWindows);
+workspace.currentDesktopChanged.connect(reportWindows);
 reportWindows();
 
 // ---- is the desktop hidden: some window on this desktop fills its screen (maximised or fullscreen)? ----

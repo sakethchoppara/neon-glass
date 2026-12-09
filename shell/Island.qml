@@ -30,13 +30,13 @@ PanelWindow {
     property var lastNote: ({})          // a copy of it, so the card can fade out after the notification is gone
     property bool dragging: false       // a file is being dragged out of the shelf
     property bool typing: false         // the Wi-Fi password field has focus
-    property string sub: ""             // System tab page: "" (toggles), "wifi" or "bt"
+    property string sub: ""             // System tab page: "" (toggles), "wifi", "bt" or "keyboard"
     property string joinSsid: ""        // network asking for a password
     property var calDay: null           // Calendar tab: the day picked in the month grid (shows its agenda)
     property var calEvent: null         // Calendar tab: the event whose details are open
     property string wallTarget: "both"  // Walls tab: where a picked video goes (desktop, lock or both)
     onOpenChanged: if (open) clipSel = 0; else { sub = ""; joinSsid = ""; calDay = null; calEvent = null; }
-    onTabChanged: { clipSel = 0; sub = ""; calDay = null; calEvent = null; if (tab === "alerts") svc.unread = 0; }
+    onTabChanged: { clipSel = 0; sub = ""; if (tab === "system") svc.kbRefresh(); calDay = null; calEvent = null; if (tab === "alerts") svc.unread = 0; }
     Binding { target: win.svc; property: "quickPage"; value: win.open && win.tab === "system" ? win.sub : "" }
     Binding { target: win.svc; property: "statsWanted"; value: win.open && win.tab === "system" }
     Binding { target: win.svc; property: "barsWanted"; value: win.mode === "rest" && win.live && !win.hidden }
@@ -816,10 +816,18 @@ PanelWindow {
                                         onClicked: { nightOn = !nightOn; Quickshell.execDetached(["qdbus6", "org.kde.KWin", "/org/kde/KWin/NightLight", "org.kde.KWin.NightLight." + (nightOn ? "preview" : "stopPreview"), "3400"]); }
                                     }
                                 }
-                                Toggle {
-                                    x: 376; y: 162; width: 308
-                                    label: "Power saver"; icon: "leaf"; on: win.svc.powerSaver
-                                    onClicked: win.svc.setPowerSaver(!win.svc.powerSaver)
+                                Row {
+                                    x: 376; y: 162; spacing: 8
+                                    Toggle {
+                                        label: "Power saver"; icon: "leaf"; on: win.svc.powerSaver
+                                        onClicked: win.svc.setPowerSaver(!win.svc.powerSaver)
+                                    }
+                                    // the keyboard's lights (neon-keyboard): click switches them, › opens the Keyboard page
+                                    Toggle {
+                                        label: "Keyboard"; icon: "keyboard"; page: "keyboard"
+                                        on: !!win.svc.kb.connected && (win.svc.kb.effect > 0 || win.svc.kb.live)
+                                        onClicked: win.svc.kbRun(["effect", on ? "0" : String(win.svc.kbLastEffect)])
+                                    }
                                 }
 
                                 // tray apps (left click: open, middle: secondary action, right: menu) and lock
@@ -993,6 +1001,102 @@ PanelWindow {
                                              : modelData.connected ? (hovered ? "Disconnect" : "Connected")
                                              : modelData.paired ? (hovered ? "Connect" : "Paired") : "Pair"
                                         onTapped: win.svc.btToggle(modelData)
+                                    }
+                                }
+                            }
+
+                            // ---- Keyboard page: the Redragon's lights (bin/neon-keyboard) ----
+                            Layer {
+                                id: kbPage
+                                shown: win.sub === "keyboard"
+                                onShownChanged: if (shown) win.svc.kbRefresh()
+                                readonly property var kb: win.svc.kb
+                                readonly property var effects: [["Steady", 1], ["Breathe", 2], ["Spectrum", 3], ["Circles", 17], ["Sine", 13],
+                                    ["Ripple", 7], ["Reactive", 12], ["Stars", 8], ["Raindrops", 5], ["Snake", 10], ["Stream", 11],
+                                    ["Waterfall", 16], ["Windmill", 15], ["Scan", 14], ["Storm", 18], ["Fade", 9], ["Flash", 4]]
+                                // [shown on screen, sent to the LEDs (full saturation, so it does not wash out)]
+                                readonly property var swatches: [["#ff4d4d", "#ff0000"], ["#ff8a3d", "#ff2a00"], ["#ffd23d", "#ff9000"],
+                                    ["#4dff6a", "#00ff20"], ["#3dfff0", "#00ffd0"], ["#3d7bff", "#0030ff"], ["#a64dff", "#8000ff"],
+                                    ["#ff4d9a", "#ff0060"], ["#ffffff", "#ffffff"]]
+                                readonly property int effect: kb.effect > 0 && kb.effect <= 18 ? kb.effect : win.svc.kbLastEffect
+                                function name(e) { const f = effects.filter(x => x[1] === e)[0]; return f ? f[0] : "Effect " + e; }
+                                function set(extra) {           // the chosen effect with a change; ends a mirror first
+                                    if (kb.mirror) win.svc.kbMirror(0);
+                                    win.svc.kbRun(["effect", String(effect)].concat(extra));
+                                }
+                                PageHeader {
+                                    title: "Keyboard"
+                                    sub: !kbPage.kb.connected ? "Not connected · lights can be set over the USB cable"
+                                       : kbPage.kb.mirror ? "Showing the " + (kbPage.kb.mirror === 1 ? "laptop" : "external") + " screen live"
+                                       : kbPage.kb.live ? "Showing Spotify's cover · " + kbPage.name(kbPage.kb.effect) + " after"
+                                       : kbPage.kb.effect === 0 ? "Off"
+                                       : kbPage.name(kbPage.kb.effect) + (kbPage.kb.rainbow ? " · rainbow" : "")
+                                    on: !!kbPage.kb.connected && kbPage.kb.effect > 0
+                                    onSwitched: win.svc.kbRun(["effect", on ? "0" : String(win.svc.kbLastEffect)])
+                                }
+                                Text {
+                                    visible: !kbPage.kb.connected
+                                    x: 24; y: 120
+                                    text: "Plug the keyboard in with its cable. On the 2.4G receiver or Bluetooth it keeps the last setting."
+                                    color: Theme.ink2; font { family: Theme.font; pixelSize: 13 }
+                                }
+                                Item {
+                                    visible: !!kbPage.kb.connected
+                                    anchors.fill: parent
+                                    // effects: one scrolling row
+                                    Text { x: 24; y: 110; text: "EFFECT"; color: Theme.ink2; font { family: Theme.font; pixelSize: 10; weight: Font.Bold; letterSpacing: 1.5 } }
+                                    ListView {
+                                        id: fxList
+                                        x: 100; y: 102; width: 596; height: 30
+                                        orientation: ListView.Horizontal; spacing: 6; clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        model: kbPage.effects
+                                        delegate: Chip {
+                                            required property var modelData
+                                            label: modelData[0]
+                                            on: !kbPage.kb.mirror && kbPage.kb.effect === modelData[1]
+                                            onClicked: { if (kbPage.kb.mirror) win.svc.kbMirror(0); win.svc.kbRun(["effect", String(modelData[1])]); }
+                                        }
+                                        WheelHandler { onWheel: e => fxList.flick(e.angleDelta.y * 8, 0) }
+                                    }
+                                    // colours
+                                    Text { x: 24; y: 154; text: "COLOUR"; color: Theme.ink2; font { family: Theme.font; pixelSize: 10; weight: Font.Bold; letterSpacing: 1.5 } }
+                                    Row {
+                                        x: 100; y: 146; spacing: 6
+                                        Chip { label: "Accent"; dot: Theme.accent; on: false; onClicked: kbPage.set(["--color", "accent"]) }
+                                        Chip { label: "Rainbow"; on: !kbPage.kb.mirror && kbPage.kb.rainbow; onClicked: kbPage.set(["--color", "rainbow"]) }
+                                        Repeater {
+                                            model: kbPage.swatches
+                                            Rectangle {
+                                                required property var modelData
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 26; height: 26; radius: 13
+                                                color: modelData[0]
+                                                border.width: 2
+                                                border.color: !kbPage.kb.rainbow && kbPage.kb.rgb === modelData[1] ? Theme.ink : swHover.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"
+                                                HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
+                                                TapHandler { onTapped: kbPage.set(["--color", modelData[1]]) }
+                                            }
+                                        }
+                                    }
+                                    // brightness and speed: 5 steps each (0-4)
+                                    Column {
+                                        x: 24; y: 192; width: 320; spacing: 8
+                                        StatLabel { width: parent.width; label: "Brightness"; value: (kbPage.kb.bright || 0) + " / 4" }
+                                        Slider { width: parent.width; value: (kbPage.kb.bright || 0) / 4; onMoved: v => { const n = Math.round(v * 4); if (n !== kbPage.kb.bright) { win.svc.kb = Object.assign({}, kbPage.kb, { bright: n }); kbPage.set(["--bright", String(n)]); } } }
+                                    }
+                                    Column {
+                                        x: 376; y: 192; width: 320; spacing: 8
+                                        StatLabel { width: parent.width; label: "Speed"; value: (kbPage.kb.speed || 0) + " / 4" }
+                                        Slider { width: parent.width; value: (kbPage.kb.speed || 0) / 4; onMoved: v => { const n = Math.round(v * 4); if (n !== kbPage.kb.speed) { win.svc.kb = Object.assign({}, kbPage.kb, { speed: n }); kbPage.set(["--speed", String(n)]); } } }
+                                    }
+                                    // live modes: colours streamed from the computer, nothing saved on the keyboard
+                                    Text { x: 24; y: 250; text: "LIVE"; color: Theme.ink2; font { family: Theme.font; pixelSize: 10; weight: Font.Bold; letterSpacing: 1.5 } }
+                                    Row {
+                                        x: 100; y: 242; spacing: 6
+                                        Chip { label: "Spotify covers"; on: kbPage.kb.spotify !== false; onClicked: win.svc.kbRun(["spotify", on ? "off" : "on"]) }
+                                        Chip { label: "Mirror laptop screen"; on: kbPage.kb.mirror === 1; onClicked: { if (kbPage.kb.mirror) win.svc.kbMirror(0); if (!on) win.svc.kbMirror(1); } }
+                                        Chip { label: "Mirror external screen"; on: kbPage.kb.mirror === 2; onClicked: { if (kbPage.kb.mirror) win.svc.kbMirror(0); if (!on) win.svc.kbMirror(2); } }
                                     }
                                 }
                             }
@@ -1448,6 +1552,7 @@ PanelWindow {
             spacing: 14
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                visible: ph.settings !== ""
                 text: "More settings"; color: moreHover.hovered ? Theme.accent : Theme.ink2
                 font { family: Theme.font; pixelSize: 12; weight: Font.Medium }
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
@@ -1503,6 +1608,25 @@ PanelWindow {
         }
         HoverHandler { id: qrHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: qr.tapped() }
+    }
+    // a pill to pick one of several (effects, colours, live modes); dot: a colour shown before the label
+    component Chip: Rectangle {
+        id: ch
+        property string label
+        property bool on: false
+        property color dot: "transparent"
+        signal clicked
+        width: chRow.implicitWidth + 24; height: 30; radius: 15
+        color: on ? Theme.alpha(Theme.accent, 0.14) : chHover.hovered ? Theme.tile : "transparent"
+        border.color: on ? Theme.alpha(Theme.accent, 0.5) : Theme.line
+        Row {
+            id: chRow
+            anchors.centerIn: parent; spacing: 6
+            Rectangle { visible: ch.dot.a > 0; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: ch.dot }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: ch.label; color: ch.on ? Theme.accent : Theme.ink; font { family: Theme.font; pixelSize: 12; weight: Font.Medium } }
+        }
+        HoverHandler { id: chHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: ch.clicked() }
     }
     component SmallButton: Rectangle {
         id: sb
