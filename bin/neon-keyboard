@@ -4,9 +4,11 @@ as the AULA F75 / Womier L65). Talks only to the lighting channel: vendor featur
 frame  06 CMD INDEX 00 01 00 LEN_LO LEN_HI <data>; a read sends CMD|0x80 and then gets the feature report.
 Report 5 (the bootloader) is never used.
     neon-keyboard dump              print the config and colour table, and save both to the backup folder
-    neon-keyboard static N [B]      one steady colour: slot N (0-6) of the built-in colours, brightness B (0-4)
-    neon-keyboard color HEX [B]     any colour, e.g. "#c8ff2e" (stored in colour slot 0 of the steady effect)
-    neon-keyboard accent [B]        the wallpaper's accent (from ~/.local/share/neon-glass/theme.json)
+    neon-keyboard effects           list the effects (* = the one running)
+    neon-keyboard effect NAME|N [--speed 0-4] [--bright 0-4] [--color accent|rainbow|#hex]
+    neon-keyboard color HEX|accent  one steady colour
+    neon-keyboard accent            the running effect in the wallpaper's accent (neon-theme runs this);
+                                    off, rainbow and the per-key pattern are left alone
     neon-keyboard restore FILE      write a backup back
 Needs read/write on the keyboard's hidraw (a udev rule with TAG+="uaccess")."""
 import fcntl, glob, json, os, sys, time
@@ -71,18 +73,44 @@ def vivid(hexc):
     if s < 0.15: return bytes([255, 255, 255])      # a grey accent stays white
     return bytes(round(255 * c ** 2.2) for c in colorsys.hsv_to_rgb(h, 1, 1))
 
-ROW = 1 * 21          # colour table: 21 bytes (7 RGB slots) per effect; effect 1 = steady
+ROW = 21              # colour table: 21 bytes (7 RGB slots) per effect, row n = effect n
+RAINBOW = 7           # colour slot 7 = multicolour
+# effect numbers (names from the Womier L65 tool; on the K673 Pro checked: 1 steady, 2 breathe, 3 spectrum,
+# 13 sine wave, 17 colour circles from the centre; 6 shows nothing on this board)
+EFFECTS = {"off": 0, "steady": 1, "breathe": 2, "spectrum": 3, "flash-away": 4, "raindrops": 5, "wheel-none": 6,
+           "ripple": 7, "stars": 8, "fade": 9, "snake": 10, "stream": 11, "reactive": 12, "sine": 13,
+           "scan": 14, "windmill": 15, "waterfall": 16, "circles": 17, "storm": 18}
 
-def steady(fd, slot, bright):
-    """effect 1 (one steady colour) with colour slot 0-6 at brightness 0-4"""
-    assert 0 <= slot <= 6 and 0 <= bright <= 4
+def set_effect(fd, e, color=None, bright=None, speed=None):
+    """switch to effect e; color: RGB bytes (written to slot 0 of its row), RAINBOW, or None to keep its colour"""
     cfg = bytearray(read(fd, CONFIG))
     if cfg[-2:] != TRAILER: sys.exit("neon-keyboard: config block not as expected; nothing written")
+    if isinstance(color, bytes):
+        pal = bytearray(read(fd, PALETTE))
+        pal[e * ROW:e * ROW + 3] = color
+        write(fd, PALETTE, pal)
     cfg[PERKEY] = 0          # else the stored per-key colours keep showing
-    cfg[EFFECT] = 1
-    cfg[SLOTS + 2] = bright
-    cfg[SLOTS + 3] = (cfg[SLOTS + 3] & 0xF0) | slot
+    cfg[EFFECT] = e
+    s = SLOTS + 2 * e
+    if bright is not None: cfg[s] = bright
+    elif cfg[s] == 0: cfg[s] = 4
+    if speed is not None: cfg[s + 1] = (speed << 4) | (cfg[s + 1] & 0x0F)
+    if color is not None: cfg[s + 1] = (cfg[s + 1] & 0xF0) | (RAINBOW if color == RAINBOW else 0)
     write(fd, CONFIG, cfg)
+
+def accent_rgb():
+    return vivid(json.load(open(os.path.expanduser("~/.local/share/neon-glass/theme.json")))["accent"])
+
+def opts(args):
+    """--speed N --bright N --color accent|rainbow|#hex"""
+    o = {}
+    for k, v in zip(args[::2], args[1::2]):
+        if k == "--speed": o["speed"] = int(v); assert 0 <= o["speed"] <= 4
+        elif k == "--bright": o["bright"] = int(v); assert 0 <= o["bright"] <= 4
+        elif k == "--color":
+            o["color"] = RAINBOW if v == "rainbow" else accent_rgb() if v == "accent" else bytes.fromhex(v.lstrip("#")[:6])
+        else: sys.exit(f"neon-keyboard: unknown option {k}")
+    return o
 
 def show(name, data):
     print(f"{name} ({len(data)} bytes)")
@@ -97,21 +125,25 @@ def main():
             cfg, pal = read(fd, CONFIG), read(fd, PALETTE)
             show("config", cfg); show("colours", pal)
             print("saved", backup(fd))
-        elif cmd in ("color", "accent"):
-            if cmd == "accent":
-                hexc = json.load(open(os.path.expanduser("~/.local/share/neon-glass/theme.json")))["accent"]
-                bright = int(sys.argv[2]) if len(sys.argv) > 2 else 4
-            else:
-                hexc = sys.argv[2]; bright = int(sys.argv[3]) if len(sys.argv) > 3 else 4
-            rgb = vivid(hexc) if cmd == "accent" else bytes.fromhex(hexc.lstrip("#")[:6])
-            pal = bytearray(read(fd, PALETTE))
-            pal[ROW:ROW + 3] = rgb                     # the steady effect's row, slot 0; the rest stays as it was
-            write(fd, PALETTE, pal)
-            steady(fd, 0, bright)
-            print(f"steady {hexc}, brightness {bright}")
-        elif cmd == "static":
-            steady(fd, int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 4)
-            print("steady, colour slot", sys.argv[2])
+        elif cmd == "effect":
+            name = sys.argv[2]
+            e = EFFECTS[name] if name in EFFECTS else int(name)
+            assert 0 <= e <= 18
+            set_effect(fd, e, **opts(sys.argv[3:]))
+            print("effect", e, name)
+        elif cmd == "effects":
+            cfg = read(fd, CONFIG)
+            for n, e in EFFECTS.items():
+                print(f"{'*' if cfg[EFFECT] == e and not cfg[PERKEY] else ' '} {e:2} {n}")
+        elif cmd == "color":
+            set_effect(fd, 1, **opts(["--color"] + sys.argv[2:]))
+        elif cmd == "accent":
+            # recolour whatever runs: not off, rainbow or the per-key pattern
+            cfg = read(fd, CONFIG)
+            e = cfg[EFFECT]
+            if cfg[PERKEY] or e == 0 or e > 18 or cfg[SLOTS + 2 * e + 1] & 0x0F == RAINBOW: print("left as it is"); return
+            set_effect(fd, e, color=accent_rgb())
+            print("effect", e, "in the accent")
         elif cmd == "restore":
             b = json.load(open(sys.argv[2]))
             write(fd, PALETTE, bytes.fromhex(b["colours"]))
