@@ -157,7 +157,8 @@ Suggested order: b and c first (safe, no features lost), then a once the user de
    - Workflow: optional tiling (Krohnkite/Polonium) and keyboard shortcut layers.
    - Showcase: README screenshots or a short screen recording, like an r/unixporn post.
 
-## Notes and gotchas
+5. Keyboard lights (done 2026-12-09): `bin/neon-keyboard` drives the Redragon K673 Pro (USB 258a:010c, SinoWealth firmware shared with AULA F75 / Womier L65). Only vendor feature report 6 (520 bytes) is used, never report 5 (bootloader). Config block cmd 0x04/0x84 (128 B): 0x09 must be 0 or the stored per-key pattern (red WASD/arrows/Esc) shows; 0x0A = effect (1 = steady); 0x38+2n brightness 0-4, 0x39+2n speed<<4|colour slot. Colour table 0x0A/0x8A (512 B, 21 B per effect, no 5A A5 trailer on this board). `neon-theme` runs `neon-keyboard accent` (hue at full saturation + gamma 2.2, else LEDs look white). Backups in ~/.local/share/neon-glass/keyboard/. Needs the udev rule /etc/udev/rules.d/60-redragon-k673.rules (installed on this machine).
+
 
 | Topic | Note |
 |---|---|

@@ -133,6 +133,11 @@ install -m 755 "$REPO/bin/neon-fetch" "$BIN/neon-fetch"
 install -m 755 "$REPO/bin/neon-theme" "$BIN/neon-theme"
 install -m 755 "$REPO/bin/neon-wallpaper" "$BIN/neon-wallpaper"
 install -m 755 "$REPO/bin/neon-terminal-colors" "$BIN/neon-terminal-colors"
+install -m 755 "$REPO/bin/neon-keyboard" "$BIN/neon-keyboard"
+# a Redragon K673 Pro (258a:010c) follows the accent too; its lighting channel needs a udev rule (once, with sudo)
+if lsusb -d 258a:010c >/dev/null 2>&1 && [[ ! -f /etc/udev/rules.d/60-redragon-k673.rules ]]; then
+  say "For the keyboard lights to follow the accent: echo 'KERNEL==\"hidraw*\", ATTRS{idVendor}==\"258a\", ATTRS{idProduct}==\"010c\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/60-redragon-k673.rules && sudo udevadm control --reload-rules && sudo udevadm trigger"
+fi
 if ! grep -q '>>> neon-glass >>>' "$HOME/.bashrc" 2>/dev/null; then
   cat >> "$HOME/.bashrc" <<'EOF'
 # >>> neon-glass >>>

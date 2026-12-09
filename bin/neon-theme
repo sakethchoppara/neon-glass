@@ -150,4 +150,6 @@ printf '%s' "$img" > "$STAMP"
 command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme --accent-color "$accent" >/dev/null 2>&1 || true
 # Konsole and fastfetch follow too
 command -v neon-terminal-colors >/dev/null && neon-terminal-colors "$accent" "$glass" >/dev/null 2>&1 || true
+# and the keyboard's lights (a Redragon K673 Pro, when it is plugged in)
+command -v neon-keyboard >/dev/null && neon-keyboard accent >/dev/null 2>&1 || true
 echo "neon-theme: accent $accent, glass $glass (from $(basename "$img"))"

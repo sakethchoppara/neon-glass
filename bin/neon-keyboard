@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Lighting for the Redragon K673 Pro (USB 258a:010c "BY Tech Gaming Keyboard", the same SinoWealth firmware
+as the AULA F75 / Womier L65). Talks only to the lighting channel: vendor feature report 6, 520 bytes,
+frame  06 CMD INDEX 00 01 00 LEN_LO LEN_HI <data>; a read sends CMD|0x80 and then gets the feature report.
+Report 5 (the bootloader) is never used.
+    neon-keyboard dump              print the config and colour table, and save both to the backup folder
+    neon-keyboard static N [B]      one steady colour: slot N (0-6) of the built-in colours, brightness B (0-4)
+    neon-keyboard color HEX [B]     any colour, e.g. "#c8ff2e" (stored in colour slot 0 of the steady effect)
+    neon-keyboard accent [B]        the wallpaper's accent (from ~/.local/share/neon-glass/theme.json)
+    neon-keyboard restore FILE      write a backup back
+Needs read/write on the keyboard's hidraw (a udev rule with TAG+="uaccess")."""
+import fcntl, glob, json, os, sys, time
+
+VID, PID = "0000258A", "0000010C"
+SIZE = 520
+BACKUP = os.path.expanduser("~/.local/share/neon-glass/keyboard")
+CONFIG, PALETTE = 0x04, 0x0A        # write commands; the reads are | 0x80
+LENGTH = {CONFIG: 128, PALETTE: 512}
+
+def ioc(nr, size): return (3 << 30) | (size << 16) | (ord("H") << 8) | nr   # _IOC(READ|WRITE, 'H', nr, size)
+SET, GET = ioc(0x06, SIZE), ioc(0x07, SIZE)
+
+def device():
+    for h in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        ue = open(h + "/device/uevent").read()
+        desc = open(h + "/device/report_descriptor", "rb").read()
+        # the interface whose descriptor has feature report 6 of 519 data bytes
+        if f"{VID}:{PID}" in ue and b"\x85\x06" in desc and b"\x96\x07\x02\xb1\x02" in desc:
+            return "/dev/" + os.path.basename(h)
+    sys.exit("neon-keyboard: the K673 Pro (258a:010c) lighting channel was not found")
+
+def header(cmd, n, index=0):
+    return bytes([6, cmd, index, 0, 1, 0, n & 0xFF, n >> 8])
+
+def read(fd, cmd):
+    n = LENGTH[cmd]
+    req = bytearray(SIZE); req[:8] = header(cmd | 0x80, n)
+    fcntl.ioctl(fd, SET, req)
+    time.sleep(0.03)
+    buf = bytearray(SIZE); buf[0] = 6
+    fcntl.ioctl(fd, GET, buf)
+    if bytes(buf[:8]) != bytes(req[:8]):
+        sys.exit(f"neon-keyboard: unexpected reply to {cmd | 0x80:#04x}: {bytes(buf[:8]).hex(' ')}")
+    return bytes(buf[8:8 + n])
+
+def write(fd, cmd, data):
+    """write a whole block, then read it back: the keyboard must hold exactly what was sent"""
+    assert len(data) == LENGTH[cmd]
+    buf = bytearray(SIZE); buf[:8] = header(cmd, len(data)); buf[8:8 + len(data)] = data
+    fcntl.ioctl(fd, SET, buf)
+    time.sleep(0.4)
+    back = read(fd, cmd)
+    if back != bytes(data):
+        sys.exit(f"neon-keyboard: read-back of {cmd:#04x} differs; restore with: neon-keyboard restore <backup>")
+
+def backup(fd):
+    os.makedirs(BACKUP, exist_ok=True)
+    path = os.path.join(BACKUP, time.strftime("backup-%Y%m%d-%H%M%S.json"))
+    json.dump({"config": read(fd, CONFIG).hex(), "colours": read(fd, PALETTE).hex()}, open(path, "w"), indent=1)
+    return path
+
+# config block (128 bytes): 0x09 = 1 while the per-key (Self-define) colours show; 0x0A = current effect; effect n: 0x38+2n = brightness 0-4, 0x39+2n = speed<<4 | colour slot
+PERKEY, EFFECT, SLOTS, TRAILER = 0x09, 0x0A, 0x38, b"\x5a\xa5"
+
+def vivid(hexc):
+    """a screen colour as the LEDs should show it: same hue, full saturation, then gamma 2.2 (LEDs are linear and
+    their green is strong, so a soft accent like #d8824a would come out nearly white)"""
+    import colorsys
+    r, g, b = (int(hexc.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    if s < 0.15: return bytes([255, 255, 255])      # a grey accent stays white
+    return bytes(round(255 * c ** 2.2) for c in colorsys.hsv_to_rgb(h, 1, 1))
+
+ROW = 1 * 21          # colour table: 21 bytes (7 RGB slots) per effect; effect 1 = steady
+
+def steady(fd, slot, bright):
+    """effect 1 (one steady colour) with colour slot 0-6 at brightness 0-4"""
+    assert 0 <= slot <= 6 and 0 <= bright <= 4
+    cfg = bytearray(read(fd, CONFIG))
+    if cfg[-2:] != TRAILER: sys.exit("neon-keyboard: config block not as expected; nothing written")
+    cfg[PERKEY] = 0          # else the stored per-key colours keep showing
+    cfg[EFFECT] = 1
+    cfg[SLOTS + 2] = bright
+    cfg[SLOTS + 3] = (cfg[SLOTS + 3] & 0xF0) | slot
+    write(fd, CONFIG, cfg)
+
+def show(name, data):
+    print(f"{name} ({len(data)} bytes)")
+    for i in range(0, len(data), 16):
+        print(f"  {i:03x}  " + data[i:i + 16].hex(" "))
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "dump"
+    fd = os.open(device(), os.O_RDWR)
+    try:
+        if cmd == "dump":
+            cfg, pal = read(fd, CONFIG), read(fd, PALETTE)
+            show("config", cfg); show("colours", pal)
+            print("saved", backup(fd))
+        elif cmd in ("color", "accent"):
+            if cmd == "accent":
+                hexc = json.load(open(os.path.expanduser("~/.local/share/neon-glass/theme.json")))["accent"]
+                bright = int(sys.argv[2]) if len(sys.argv) > 2 else 4
+            else:
+                hexc = sys.argv[2]; bright = int(sys.argv[3]) if len(sys.argv) > 3 else 4
+            rgb = vivid(hexc) if cmd == "accent" else bytes.fromhex(hexc.lstrip("#")[:6])
+            pal = bytearray(read(fd, PALETTE))
+            pal[ROW:ROW + 3] = rgb                     # the steady effect's row, slot 0; the rest stays as it was
+            write(fd, PALETTE, pal)
+            steady(fd, 0, bright)
+            print(f"steady {hexc}, brightness {bright}")
+        elif cmd == "static":
+            steady(fd, int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 4)
+            print("steady, colour slot", sys.argv[2])
+        elif cmd == "restore":
+            b = json.load(open(sys.argv[2]))
+            write(fd, PALETTE, bytes.fromhex(b["colours"]))
+            write(fd, CONFIG, bytes.fromhex(b["config"]))
+            print("restored", sys.argv[2])
+        else:
+            sys.exit(__doc__)
+    finally:
+        os.close(fd)
+
+main()
