@@ -197,6 +197,18 @@ def stream(fd, frames, wait=False):
         except OSError:
             pass                                       # unplugged: held.json stays, the next stream or restore uses it
 
+def heal(fd):
+    """held.json with no stream running: a stream lost the keyboard (cable pulled, killed), so the keys are stuck
+    in the per-key mode (red WASD). Put the saved effect back before doing anything else."""
+    if not os.path.exists(HELD): return
+    lock = open(LOCK, "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError: return                     # a stream is running and owns held.json
+    try:
+        write(fd, CONFIG, bytes.fromhex(json.load(open(HELD))["config"]))
+        os.remove(HELD)
+    finally: lock.close()
+
 def hold(fd):
     """album covers from stdin, faded into each other"""
     import select
@@ -304,6 +316,7 @@ def show(name, data):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "dump"
     fd = os.open(device(), os.O_RDWR)
+    heal(fd)
     try:
         if cmd == "dump":
             cfg, pal = read(fd, CONFIG), read(fd, PALETTE)

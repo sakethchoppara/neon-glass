@@ -37,6 +37,18 @@ if ((lock)); then
   img=${img#file://}
 fi
 if [[ -z $img ]]; then
+  # the laptop's own screen (eDP) decides, when there are more: ask Plasma for the wallpaper of the desktop there
+  edp=$(kscreen-doctor -j 2>/dev/null | python3 -I -c 'import json,sys
+o=[o for o in json.load(sys.stdin)["outputs"] if o.get("enabled") and o["name"].startswith("eDP")]
+print("%d,%d" % (o[0]["pos"]["x"], o[0]["pos"]["y"]) if o else "")' 2>/dev/null || true)
+  if [[ -n $edp ]]; then
+    img=$(qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+      for (const d of desktops()) { const g = screenGeometry(d.screen); if (g.x + ',' + g.y !== '$edp') continue;
+        d.currentConfigGroup = ['Wallpaper', d.wallpaperPlugin, 'General']; print(d.readConfig('VideoUrl') || d.readConfig('Image')); break; }" 2>/dev/null || true)
+    img=${img#file://}
+  fi
+fi
+if [[ -z $img ]]; then
   rc="$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"
   if grep -q '^wallpaperplugin=org.neonglass.video' "$rc" 2>/dev/null; then
     img=$(grep -A3 '\[Wallpaper\]\[org.neonglass.video\]\[General\]' "$rc" | grep -m1 '^VideoUrl=' | cut -d= -f2-)
