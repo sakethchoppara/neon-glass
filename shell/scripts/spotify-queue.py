@@ -5,7 +5,7 @@ so this asks the Web API (GET /v1/me/player/queue, still open to Development Mod
     spotify-queue.py login <CLIENT_ID>   once: opens the browser to sign in, keeps a refresh token
     spotify-queue.py                     prints {"current": item, "queue": [item, ...], "context": "Liked Songs"}
                                          (item = {"name", "artists", "art", "uri", "ms"}), or {"error": "..."}
-    spotify-queue.py skip <N>            skips N tracks (to play the Nth queued one), then prints the queue
+    spotify-queue.py skip <N> [URI]      skips up to N tracks, stopping when URI plays (to play the Nth queued one), then prints the queue
 
 Sign-in uses PKCE, so only the app's client ID is needed (no secret). The Spotify app (developer.spotify.com)
 must list the redirect URI http://127.0.0.1:8888/callback. Scopes: user-read-playback-state (queue, context) and
@@ -131,20 +131,31 @@ def queue():
             "context": context_name(player.get("context"))}
 
 
-def skip(n):
-    for _ in range(n):
-        api("/me/player/next", "POST")
-        time.sleep(0.35)        # Spotify handles skips one at a time; sent faster, some are dropped
-    time.sleep(0.6)
-    return queue()
+def playing():
+    return (api("/me/player/currently-playing") or {}).get("item", {}).get("uri", "")
 
+
+def skip(n, target=""):
+    """Press next until target (a uri) plays, at most n times. Each skip waits until Spotify has moved on:
+    skips sent while it is still loading the last one are dropped, so fixed gaps landed one song only."""
+    for _ in range(n):
+        before = playing()
+        if target and before == target:
+            break
+        api("/me/player/next", "POST")
+        for _ in range(20):                 # up to 3 s for this skip to land
+            time.sleep(0.15)
+            if playing() != before:
+                break
+    time.sleep(0.4)
+    return queue()
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "login":
         login(sys.argv[2])
     elif len(sys.argv) == 1:
         print(json.dumps(guarded(queue)))
-    elif len(sys.argv) == 3 and sys.argv[1] == "skip" and sys.argv[2].isdigit():
-        print(json.dumps(guarded(lambda: skip(min(int(sys.argv[2]), 25)))))
+    elif len(sys.argv) in (3, 4) and sys.argv[1] == "skip" and sys.argv[2].isdigit():
+        print(json.dumps(guarded(lambda: skip(min(int(sys.argv[2]), 25), sys.argv[3] if len(sys.argv) == 4 else ""))))
     else:
         sys.exit(__doc__)

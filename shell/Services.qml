@@ -53,7 +53,7 @@ Scope {
     property bool queueBusy: queueProc.running
     function refreshQueue() { queueSettle.restart(); }
     // play the queued track at index i: Spotify can only skip, so skip i + 1 times (as its own queue does)
-    function playQueued(i) { if (!queueProc.running) { queueProc.args = ["skip", String(i + 1)]; queueProc.running = true; } }
+    function playQueued(i) { if (!queueProc.running) { queueProc.args = ["skip", String(i + 1), (svc.spotifyQueue[i] || {}).uri || ""]; queueProc.running = true; } }
     Timer { id: queueSettle; interval: 1500; onTriggered: if (!queueProc.running) { queueProc.args = []; queueProc.running = true; } }
     Timer { running: svc.queueViews > 0; interval: 20000; repeat: true; onTriggered: svc.refreshQueue() }
     Process {
