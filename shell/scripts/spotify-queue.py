@@ -12,7 +12,7 @@ must list the redirect URI http://127.0.0.1:8888/callback. Scopes: user-read-pla
 user-modify-playback-state (skip). The API can't remove or reorder queued tracks, nor jump straight to one: Spotify's
 own "play this queued song" also skips the ones before it, which is what skip does.
 The token is kept in ~/.local/share/neon-glass/spotify-token.json, readable only by you."""
-import base64, hashlib, json, os, secrets, sys, time, urllib.error, urllib.parse, urllib.request, webbrowser
+import base64, hashlib, json, os, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.path.expanduser("~/.local/share/neon-glass/spotify-token.json")
@@ -89,12 +89,15 @@ def item(x):
     return {"name": x.get("name", ""), "artists": artists, "art": art, "uri": x.get("uri", ""), "ms": x.get("duration_ms", 0)}
 
 
-def api(path, method="GET"):
-    req = urllib.request.Request("https://api.spotify.com/v1" + path, method=method, data=b"" if method == "POST" else None,
-                                 headers={"Authorization": "Bearer " + access_token()})
+def api(path, method="GET", body=None):
+    data = json.dumps(body).encode() if body is not None else b"" if method != "GET" else None
+    req = urllib.request.Request("https://api.spotify.com/v1" + path, method=method, data=data,
+                                 headers={"Authorization": "Bearer " + access_token(), "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as r:
-        body = r.read()
-    return json.loads(body) if body else {}
+        reply = r.read()
+    if method != "GET" or not reply:        # next and play answer with nothing or a bare id, not JSON
+        return {}
+    return json.loads(reply)
 
 
 def context_name(ctx):
@@ -132,21 +135,54 @@ def queue():
 
 
 def playing():
-    return (api("/me/player/currently-playing") or {}).get("item", {}).get("uri", "")
+    return ((api("/me/player/currently-playing") or {}).get("item") or {}).get("uri", "")   # item is null mid-skip
+
+
+def mute(on):
+    """Spotify's own audio stream, so the songs skipped over are not heard."""
+    try:
+        out = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True).stdout
+        for si in json.loads(out or "[]"):
+            if si.get("properties", {}).get("application.name") == "Spotify":
+                subprocess.run(["pactl", "set-sink-input-mute", str(si["index"]), "1" if on else "0"])
+    except (OSError, ValueError):
+        pass
+
+
+def wait_for(cond, tries=20):
+    for _ in range(tries):                  # up to 3 s
+        time.sleep(0.15)
+        if cond(playing()):
+            return True
+    return False
 
 
 def skip(n, target=""):
-    """Press next until target (a uri) plays, at most n times. Each skip waits until Spotify has moved on:
-    skips sent while it is still loading the last one are dropped, so fixed gaps landed one song only."""
-    for _ in range(n):
-        before = playing()
-        if target and before == target:
-            break
-        api("/me/player/next", "POST")
-        for _ in range(20):                 # up to 3 s for this skip to land
-            time.sleep(0.15)
-            if playing() != before:
+    """Play the queued track target (a uri), n places ahead, dropping the songs before it, as Spotify's own Up Next.
+    Shuffle off and the song from the playlist or album playing: jump there (play the context from that song).
+    Otherwise press next until it plays, muted: a jump would reshuffle the context and bring the passed-over songs
+    back, and "Add to queue" songs are not in it. Each skip waits until Spotify has moved on (sooner ones are dropped)."""
+    player = api("/me/player") or {}
+    ctx = player.get("context") or {}
+    # a jump restarts the context from that song: shuffled, that reshuffles it and the songs passed over come back
+    if target and not player.get("shuffle_state") and ctx.get("uri") and ":collection" not in ctx["uri"]:
+        try:
+            api("/me/player/play", "PUT", {"context_uri": ctx["uri"], "offset": {"uri": target}})
+            if wait_for(lambda u: u == target):
+                time.sleep(0.4)
+                return queue()
+        except urllib.error.HTTPError:
+            pass                            # not in the context: an "Add to queue" song
+    mute(True)
+    try:
+        for _ in range(n):
+            before = playing()
+            if target and before == target:
                 break
+            api("/me/player/next", "POST")
+            wait_for(lambda u: u != before)
+    finally:
+        mute(False)
     time.sleep(0.4)
     return queue()
 
