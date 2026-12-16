@@ -162,9 +162,10 @@ def art_frame(src):
     main = colorsys.rgb_to_hsv(*(sum(c) / len(vivid_px) for c in zip(*vivid_px))) if vivid_px else (0, 0, 1)
     frame = bytearray(126 * 3)
     for i, (hue, sat, v) in enumerate(hsv):           # i = column * 6 + row, the keyboard's own slot order
-        # every key at full brightness: the cover gives each key its hue and saturation only. A key over black or
-        # grey has no real hue (it is noise: black came out bright purple, grey white), so it takes the main colour
-        if v < 0.2 or sat < 0.15: hue, sat = main[0], main[1]
+        # every key at full brightness: the cover gives each key its hue and saturation only. A key over black is
+        # off; one over grey has no real hue (noise: it came out white or purple), so it takes the main colour
+        if v < 0.2: continue
+        if sat < 0.15: hue, sat = main[0], main[1]
         rgb = colorsys.hsv_to_rgb(hue, min(1, sat * 1.5), 1)
         frame[i * 3:i * 3 + 3] = bytes(round(255 * c ** GAMMA) for c in rgb)
     return bytes(frame)
