@@ -141,33 +141,42 @@ def live(fd, frame):
 
 GAMMA = 1.4                                            # per-key: lighter than vivid()'s 2.2, for brightness
 COLS, ROWS = 16, 6                                     # the keys in use: 16 matrix columns of 6 rows
+BOX_AT = (3, 1, 9, 4)                                  # where the cover sits: column, row, width, height in keys
 
 def art_frame(src):
-    """the cover laid over the keyboard: each key takes the colour under it, saturated and gamma-corrected for the
-    LEDs, the brightest key at full; None if the cover cannot be read"""
+    """the cover in the middle of the keyboard and its colours glowing out to the edges, saturated and
+    gamma-corrected for the LEDs; None if the cover cannot be read"""
     import colorsys, io, urllib.request
-    from PIL import Image
+    from PIL import Image, ImageFilter
     try:
         if src.startswith("file://"): src = urllib.parse.unquote(src[7:])
         data = urllib.request.urlopen(src, timeout=5).read() if src.startswith("http") else open(src, "rb").read()
         img = Image.open(io.BytesIO(data)).convert("RGB")
     except Exception:
         return None
-    w, h = img.size                                    # a band through the middle, in the keyboard's shape
-    band = img.crop((0, h // 2 - w * ROWS // COLS // 2, w, h // 2 + w * ROWS // COLS // 2)).resize((COLS, ROWS), Image.BOX)
-    hsv = [colorsys.rgb_to_hsv(*(c / 255 for c in band.getpixel((x, y)))) for x in range(COLS) for y in range(ROWS)]
+    # the whole cover in the middle of the keys (3 # to - in the number row, down to the Z row, as the user drew it);
+    # every key outside takes the colour of the nearest edge of the cover, blurred so it glows out of it
+    x0, y0, bw, bh = BOX_AT
+    sharp = img.resize((bw, bh), Image.BOX)
+    soft = img.filter(ImageFilter.GaussianBlur(img.size[0] / 8)).resize((bw, bh), Image.BOX)
+    hsv = lambda im, x, y: colorsys.rgb_to_hsv(*(c / 255 for c in im.getpixel((x, y))))
     # the cover's main colour: the average of its clearly coloured pixels (white if it has none, a grey cover)
     small = [colorsys.rgb_to_hsv(*(c / 255 for c in p)) for p in img.resize((48, 48), Image.BOX).getdata()]
     vivid_px = [colorsys.hsv_to_rgb(hh, ss, 1) for hh, ss, vv in small if vv > 0.3 and ss > 0.3]
     main = colorsys.rgb_to_hsv(*(sum(c) / len(vivid_px) for c in zip(*vivid_px))) if vivid_px else (0, 0, 1)
     frame = bytearray(126 * 3)
-    for i, (hue, sat, v) in enumerate(hsv):           # i = column * 6 + row, the keyboard's own slot order
-        # every key at full brightness: the cover gives each key its hue and saturation only. A key over black is
-        # off; one over grey has no real hue (noise: it came out white or purple), so it takes the main colour
-        if v < 0.2: continue
-        if sat < 0.15: hue, sat = main[0], main[1]
-        rgb = colorsys.hsv_to_rgb(hue, min(1, sat * 1.5), 1)
-        frame[i * 3:i * 3 + 3] = bytes(round(255 * c ** GAMMA) for c in rgb)
+    for x in range(COLS):
+        for y in range(ROWS):
+            i = x * 6 + y                              # the keyboard's own slot order
+            inside = x0 <= x < x0 + bw and y0 <= y < y0 + bh
+            cx, cy = min(max(x - x0, 0), bw - 1), min(max(y - y0, 0), bh - 1)
+            hue, sat, v = hsv(sharp if inside else soft, cx, cy)
+            # every key at full brightness, the cover gives hue and saturation only. Inside, a key over black is off;
+            # grey or black has no real hue (noise: it came out white or purple), so it takes the main colour
+            if inside and v < 0.2: continue
+            if sat < 0.15 or v < 0.05: hue, sat = main[0], main[1]
+            rgb = colorsys.hsv_to_rgb(hue, min(1, sat * 1.5), 1)
+            frame[i * 3:i * 3 + 3] = bytes(round(255 * c ** GAMMA) for c in rgb)
     return bytes(frame)
 
 LOCK = os.path.join(BACKUP, "live.lock")
